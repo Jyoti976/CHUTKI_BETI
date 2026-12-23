@@ -7,6 +7,8 @@ assert.throws(()=>limit(0,80000));
 assert.equal(indiaTime(Date.parse('2026-01-01T18:29:59Z')),'2026-01-01T23:59');
 assert.equal(indiaTime(Date.parse('2026-01-01T18:30:00Z')),'2026-01-02T00:00');
 const token='a'.repeat(64);
+delete process.env.DATABASE_URL;
+delete process.env.RENDER;
 Object.assign(process.env,{TOKEN_HASH:createHash('sha256').update(token).digest('hex'),OPENAI_API_KEY:'fake',DAILY_INR:'10',DAILY_CALLS:'10',DAILY_MICRO_USD:'17024',INPUT_MICRO_USD_PER_M:'1000000',OUTPUT_MICRO_USD_PER_M:'1000000',DB_PATH:'/tmp/trial-'+process.pid,PORT:''});
 const {server}=await import('./server.mjs');
 const request=fetch;

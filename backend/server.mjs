@@ -10,15 +10,23 @@ const budget=limit(Number(process.env.DAILY_INR),usdLimit);
 if(![budget,inputRate,outputRate].every(v=>Number.isSafeInteger(v)&&v>0&&v<=1e9))throw Error('Configure limits');
 const reservePrice=Math.ceil((8192*inputRate+320*outputRate)/1e6);
 const cap=Number(DAILY_CALLS);
-if (!/^[0-9a-f]{64}$/.test(TOKEN_HASH??'') || !OPENAI_API_KEY || !DB_PATH?.startsWith('/') ||
+if (!/^[0-9a-f]{64}$/.test(TOKEN_HASH??'') || !OPENAI_API_KEY || (!process.env.DATABASE_URL && !DB_PATH?.startsWith('/')) ||
  !Number.isInteger(cap)||cap<1||cap>500) throw Error('Missing or invalid private configuration');
 process.umask(0o077);
-const db=new DatabaseSync(DB_PATH);
+async function connect() {
+ if(process.env.DATABASE_URL){
+   const {openLedger}=await import('./ledger.mjs');
+   return (await openLedger(process.env.DATABASE_URL)).reserve;
+ }
+ if(process.env.RENDER)throw Error('PostgreSQL required on Render');
+ const db=new DatabaseSync(DB_PATH);
 db.exec('CREATE TABLE IF NOT EXISTS usage(period TEXT PRIMARY KEY,n INTEGER NOT NULL)');
-function reserve(period,max,amount=1){
+return function reserve(period,max,amount=1){
  if(amount>max)return false;
  return db.prepare('INSERT INTO usage VALUES(?,?) ON CONFLICT(period) DO UPDATE SET n=n+excluded.n WHERE n+excluded.n<=?').run(period,amount,max).changes===1;
 }
+}
+const reserve=await connect();
 export const server=http.createServer(async(req,res)=>{
  const send=(status,answer='')=>{
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
@@ -34,9 +42,11 @@ export const server=http.createServer(async(req,res)=>{
  for await(const chunk of req){body+=chunk;if(body.length>8192)return send(413);}
  const {message}=JSON.parse(body);
  if(typeof message!=='string'||!message.trim()||message.length>1500)return send(400);
- const now=indiaTime();
- if(!reserve(now.slice(0,16),5)||!reserve(now.slice(0,10),cap)||!reserve('cost:'+now.slice(0,10),budget,reservePrice))return send(429);
  }catch{return send(400);}
+ try{
+ const now=indiaTime();
+ if(!await reserve(now.slice(0,16),5)||!await reserve(now.slice(0,10),cap)||!await reserve('cost:'+now.slice(0,10),budget,reservePrice))return send(429);
+ }catch{return send(503);}
  try{
  const response=await fetch('https://api.openai.com/v1/responses',{
  method:'POST',headers:{Authorization:'Bearer '+OPENAI_API_KEY,'Content-Type':'application/json'},
@@ -49,7 +59,7 @@ export const server=http.createServer(async(req,res)=>{
  const date=indiaTime().slice(0,10);
  for(const field of ['input_tokens','output_tokens']){
  const value=data.usage[field];
- if(Number.isSafeInteger(value)&&value>0)reserve(field+':'+date,Number.MAX_SAFE_INTEGER,value);
+ if(Number.isSafeInteger(value)&&value>0)await reserve(field+':'+date,Number.MAX_SAFE_INTEGER,value);
  }
  }
  const answer=data.output.flatMap(o=>o.content??[]).find(c=>c.type==='output_text')?.text;

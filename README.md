@@ -72,3 +72,9 @@ The free Render service at https://chutki-beti-976.onrender.com/health returns c
 - lib/books.dart and lib/vault.dart contain accounting, PDF and encrypted SQLite records.
 - android/app/src/main contains Android intents, media and directory export.
 - backend, test, tools and .github/workflows contain service, checks and release operations.
+
+### PostgreSQL on Render
+
+For the free trial, use DATABASE_URL from the Singapore database's **Internal Database URL** in the web service environment, replacing the local-only DB_PATH requirement. Never send it in chat or put it in Git. Set DURABLE_BUDGET=yes. The connection uses the private network. No public database access is required. Missing configuration keeps chat offline, and reservation failures stop requests before OpenAI. The ledger stores only time buckets and counts, with each charge reserved by an atomic conditional upsert. Set a reminder to migrate before the free database expires. Avoid switching to a blank database during an active budget day.
+
+Run node backend/test.mjs without any production secrets. In an isolated test environment with a fresh PostgreSQL database named postgres on 127.0.0.1:54832 and user budget, run node backend/ledger-test.mjs, restart that database and repeat with --restart. Never run tests against the live database.
