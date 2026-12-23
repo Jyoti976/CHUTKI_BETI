@@ -7,6 +7,8 @@ plugins {
 
 android {
     namespace = "ai.chutki.chutki_beti"
+    // The trial does not use Vulkan validation layers.
+    packaging { jniLibs.excludes.add("**/libVkLayer_khronos_validation.so") }
     compileSdk = flutter.compileSdkVersion
     buildToolsVersion = "35.0.0"
     ndkVersion = "27.0.12077973"
@@ -21,6 +23,9 @@ android {
     }
 
     defaultConfig {
+        if (project.findProperty("target-platform") == "android-arm64") {
+            ndk { abiFilters.add("arm64-v8a") }
+        }
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "ai.chutki.chutki_beti"
         // You can update the following values to match your application needs.

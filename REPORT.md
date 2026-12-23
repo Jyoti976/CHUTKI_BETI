@@ -38,3 +38,11 @@ This is an engineering snapshot. No owner trial or physical device tests were ru
 4. Exercise matching names in both ledgers, decimal edges, malformed GSTIN, cross-book ciphertext rejection, locked keys, low storage, date edits, export rejection, PDF readback and a real printer. Validate exported files are visible only in intended locations.
 5. Profile idle and active CPU, memory and battery with Android Studio, adb dumpsys meminfo, cpuinfo and batterystats. Repeat at least 50 voice, camera and export cycles, inspect retained objects and crash logs and confirm no service or audio capture remains while sleeping.
 6. Verify the first release signer offline. Seed two ledgers, invoices and settings. Install the next higher build code in place on the same test device and compare every row, profile, export and preference. Verify rollback of a failed migration in a disposable environment. Do not uninstall an owner's copy.
+
+## Android build evidence
+
+The cloud ARM64 debug application assembled successfully via Gradle 8.12, Corretto JDK 17 and Flutter 3.32.8. The final offline Gradle target was :app:assembleDebug with target-platform=android-arm64. Android apksigner verified Android Debug. Android aapt confirmed Chutki Beti, ai.chutki.chutki_beti, version 0.1.0 code 1, min API 23, target API 35 and arm64-v8a. The merged manifest contains Internet, microphone, camera, biometric, fingerprint and the app-specific receiver permission. No external storage read or write permission remains.
+
+This check used a space-constrained temporary SDK with unused components pruned. Use a fresh complete SDK for CI. A broader offline assembleDebug attempt needed an uncached standalone plugin lint dependency. All-ABI, release, GitHub Actions and signed update checks are outstanding. Gradle warned about deprecated features ahead of Gradle 9. Do not install the debug APK on the trial owner's phone. Switching certificates would prevent normal in-place upgrades.
+
+GitHub rejected the initial main push and Actions secrets key lookup with HTTP 403. No code, keys, trial artifacts or personal image were uploaded.
