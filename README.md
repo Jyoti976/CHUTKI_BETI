@@ -11,6 +11,7 @@ For the private build place the supplied image at assets/chutki.jpg on the build
 Use Flutter 3.32.8 (Dart 3.8), Android command-line tools, Android SDK platforms and build tools 34 and 35, NDK 27.0.12077973, Java 17, Python 3 and Node 24. Review and accept Android terms for your own environment. Flutter regenerates the standard ignored Gradle launchers on build.
 
 ```sh
+python3 tools/voice_assets.py
 flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
@@ -20,6 +21,13 @@ flutter build apk --debug
 ```
 
 Use a disposable emulator for debug builds. Never use a debug build for the owner's permanent install. Release signing has no debug fallback. The application ID is `ai.chutki.chutki_beti`. The package ID and release certificate must stay unchanged. Android 6+ is targeted. Camera capture is restricted to Android 10+.
+
+## Private trial setup
+
+- The original image is not in this public repository. In Settings choose **Import default Chutki portrait once** to select it from the phone gallery. This encrypted local preference survives normal upgrades. Premium custom portraits take precedence.
+- Tap **Wake word** while the app is visible, then say **Chutki Beti, maps Delhi** or just the assistant name followed by a command. Recognition ends on one utterance, system timeout or Stop. Saying just the name requests one more listening turn. Android speech recognition can use an external provider. This is not continuous background listening.
+- Go to **Settings → Voice registration and check**. Authenticate, consent and say different sentences for three four-second samples. Use **Check** to compare another sample or **Delete** to remove the encrypted template and exact sample digests. This Android module uses local PCM in memory. It does not save recordings. Use only your own voice. Similarity is an experimental indicator. The 0.65 threshold has not been calibrated. Acoustic replays, generated speech and other speakers may match. The check cannot grant access or replace Android authentication.
+- The pinned voice dependency script verifies SHA-256 before packaging [WeSpeaker VoxCeleb ResNet34 LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The weights are unchanged. Metadata was added for [sherpa-onnx 1.12.17](https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.17) under Apache 2.0.
 
 ## Try the interface
 
@@ -35,7 +43,7 @@ Use a disposable emulator for debug builds. Never use a debug build for the owne
 
 The app works locally for typed commands, demo and accounts without a server. The chat UI keeps a bounded in-memory session. Clear it and the access token in Privacy Center. Do not type secrets. No OpenAI key belongs in Dart, a GitHub variable, a Dart define or a chat message.
 
-The single-owner backend is in `backend/server.mjs`. Use a trusted TLS reverse proxy and a persistent private SQLite volume. Never expose its HTTP port directly. Do not enable a paid deployment without approval. A Render-style service can run `node backend/server.mjs` on Node 24 behind TLS with a persistent volume, platform PORT and TRUST_TLS_PROXY=yes. Otherwise it listens on loopback. Configure proxy request limits, IP throttling and no request body or Authorization logging. Disable direct ingress to the origin. Store the following in a hosting secret manager.
+The single-owner backend is in `backend/server.mjs`. Use a trusted TLS reverse proxy and a persistent private SQLite volume. Never expose its HTTP port directly. Do not enable a paid deployment without approval. A Render-style service can run `node backend/start.mjs` on Node 24 behind TLS with a persistent volume, platform PORT and TRUST_TLS_PROXY=yes. Otherwise it listens on loopback. Configure proxy request limits, IP throttling and no request body or Authorization logging. Disable direct ingress to the origin. Store the following in a hosting secret manager.
 
 | Setting | Value |
 | --- | --- |
@@ -46,12 +54,12 @@ The single-owner backend is in `backend/server.mjs`. Use a trusted TLS reverse p
 | DAILY_MICRO_USD | Daily budget in millionths of a US dollar |
 | INPUT_MICRO_USD_PER_M, OUTPUT_MICRO_USD_PER_M | Verified conservative upper prices in microdollars per million tokens for the configured model. Update when pricing changes. |
 
-Start with AI disabled. Verify current pricing, funding limits and endpoint ownership first. Set CHAT_ORIGIN as an HTTPS origin without a path using a GitHub Actions variable or Dart define. Only the explicitly confirmed text is sent to /chat. The server uses OpenAI Responses with store=false, no tools, 1500 characters, and 320 output tokens. It reserves an estimated maximum cost for 8192 input and 320 output tokens before each request, including failed calls. Inspect the SQLite usage table for UTC buckets, reserved estimates and reported token counts. This is an application cap dependent on accurate pricing, not a provider billing guarantee. Keep provider spend alerts. The server stores no chat text. Service providers may have their own retention policies. Paid transcription remains disabled.
+The free Render service at https://chutki-beti-976.onrender.com/health returns chat=false until configured. The service uses backend/start.mjs. Never use an ephemeral database for production budget counters. Supply a persistent DB_PATH and set DURABLE_BUDGET=yes only after verifying durability. Free Render web services do not provide a persistent disk. Keep AI disabled until a suitable persistent host and owner-approved limits are available. Verify current pricing, funding limits and endpoint ownership first. Set CHAT_ORIGIN as an HTTPS origin without a path using a GitHub Actions variable or Dart define. Only the explicitly confirmed text is sent to /chat. The server uses OpenAI Responses with store=false, no tools, 1500 characters, and 320 output tokens. It reserves an estimated maximum cost for 8192 input and 320 output tokens before each request, including failed calls. Inspect the SQLite usage table for UTC buckets, reserved estimates and reported token counts. This is an application cap dependent on accurate pricing, not a provider billing guarantee. Keep provider spend alerts. The server stores no chat text. Service providers may have their own retention policies. Paid transcription remains disabled.
 
 ## Signing and installation
 
 1. Restrict repository access, review the workflow and protect main and the internal-trial environment. Only trusted maintainers may edit release code. Actions can incur charges on private repositories exceeding included minutes. Verify available quota before running.
-2. For the first release only, on a trusted owner machine with GitHub CLI, Java keytool and OpenSSL, mount an encrypted backup directory outside Git. Run `bash tools/provision.sh /absolute/path/to/encrypted-backup`. Use a strong password stored separately. The script targets only Jyoti976/CHUTKI_BETI. Keep a second encrypted offline copy and verify recovery before distribution. Never regenerate after install. The script needs repository secrets and variables access. It sets TRIAL_STORE_B64, TRIAL_PASSWORD and the public CERT_SHA256 fingerprint.
+2. To provision the original encrypted chutki.jks file only, on a trusted owner machine with GitHub CLI, Java keytool and OpenSSL, mount an encrypted backup directory outside Git. Run `bash tools/provision.sh /absolute/path/to/encrypted-backup`. Use the existing password from separate secure storage. The certificate is pinned in tools/signer.sha256. The script targets only Jyoti976/CHUTKI_BETI. Keep a second encrypted offline copy and verify recovery before distribution. Never regenerate after install. The script needs repository secrets and variables access. It sets TRIAL_STORE_B64, TRIAL_PASSWORD and the public CERT_SHA256 fingerprint.
 3. Push the reviewed source. Run **Android trial** manually on main with signed enabled. Check that tests and APK verification succeeded and download the internal artifact before expiry. Compare the certificate fingerprint against the offline original. Keep an independent release archive. On Android authorize only the trusted installer temporarily and open the verified signed APK. Disable that installer permission again afterwards.
 4. For updates increment the pubspec build number and check the signer, then install over the existing app. Never clear storage or uninstall to resolve signing errors. Preserve a test device and compare data before and after. See [version history](CHANGELOG.md).
 

@@ -1,3 +1,4 @@
+import 'voice.dart';
 import 'capture.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -12,7 +13,10 @@ import 'books.dart';
 import 'vault.dart';
 
 const bridge = MethodChannel('chutki/actions');
-const server = String.fromEnvironment('CHAT_ORIGIN');
+const configuredOrigin = String.fromEnvironment('CHAT_ORIGIN');
+const server = configuredOrigin == ''
+    ? 'https://chutki-beti-976.onrender.com'
+    : configuredOrigin;
 const defaultName = 'Chutki Beti';
 const palette = [Color(0xff913c60), Color(0xff006861), Color(0xff51449a)];
 void main() => runApp(const Chutki());
@@ -62,7 +66,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         );
       }
     } on FlutterError {
-      // Public builds use the letter avatar when no private asset is supplied.
+      try {
+        final v = await secure.read(key: 'portrait');
+        if (v != null && mounted) {
+          setState(() => supplied = base64Decode(v));
+        }
+      } catch (_) {}
     }
   }
 
@@ -162,7 +171,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     if (mounted && epoch == id) setState(() => phase = 'Sleeping');
   }
 
-  Future<void> mic([ValueChanged<String>? camera]) async {
+  bool wake = false;
+  Future<void> mic([
+    ValueChanged<String>? camera,
+    bool wakeOnly = false,
+  ]) async {
     if (phase == 'Listening') {
       await stop();
       return;
@@ -189,7 +202,10 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         notice('Allow Microphone in Android permissions and try again.');
         return;
       }
-      setState(() => phase = 'Listening');
+      setState(() {
+        phase = 'Listening';
+        wake = wakeOnly;
+      });
       await speech.listen(
         localeId: lang,
         listenFor: const Duration(seconds: 25),
@@ -206,7 +222,22 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             stop();
             return;
           }
-          if (r.finalResult) submit(r.recognizedWords, spoken: true);
+          if (!r.finalResult) return;
+          if (wakeOnly) {
+            final rest = wakeCommand(r.recognizedWords, name);
+            if (rest == null) {
+              stop();
+              return;
+            }
+            if (rest.isEmpty) {
+              setState(() => phase = 'Sleeping');
+              mic();
+              return;
+            }
+            submit(rest, spoken: true);
+          } else {
+            submit(r.recognizedWords, spoken: true);
+          }
         },
       );
     } catch (_) {
@@ -459,7 +490,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           maxWidth: 640,
         );
         if (photo == null) return;
-        if (what == 'Avatar') {
+        if (what == 'Portrait') {
+          final bytes = await photo.readAsBytes();
+          await secure.write(key: 'portrait', value: base64Encode(bytes));
+          if (mounted) setState(() => supplied = bytes);
+        } else if (what == 'Avatar') {
           final bytes = await photo.readAsBytes();
           setState(() => avatar = bytes);
           await persist();
@@ -572,8 +607,31 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const Text(
-                'Speech may use your Android provider’s network. Chat history stays in memory. Files are never uploaded. Voice enrollment is unavailable in this build.',
+                'Speech may use your Android provider’s network. Chat history stays in memory. Files are never uploaded. Wake mode listens once for up to 25 seconds while visible. Android may send speech to its provider.',
               ),
+              ListTile(
+                title: const Text('Voice registration and check'),
+                onTap: demo
+                    ? null
+                    : () {
+                        Navigator.pop(c);
+                        nav.currentState!.push(
+                          MaterialPageRoute(
+                            builder: (_) => const VoiceScreen(),
+                          ),
+                        );
+                      },
+              ),
+              if (supplied == null)
+                ListTile(
+                  title: const Text('Import default Chutki portrait once'),
+                  onTap: demo
+                      ? null
+                      : () async {
+                          Navigator.pop(c);
+                          await pick('Portrait');
+                        },
+                ),
               ListTile(
                 title: const Text('Android permissions'),
                 onTap: demo
@@ -732,7 +790,19 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(phase),
+                if (phase == 'Sleeping')
+                  TextButton.icon(
+                    onPressed: () => mic(null, true),
+                    icon: const Icon(Icons.hearing),
+                    label: const Text('Wake word'),
+                  ),
+                Flexible(
+                  child: Text(
+                    phase == 'Listening' && wake
+                        ? 'Listening for $name'
+                        : phase,
+                  ),
+                ),
                 if (phase != 'Sleeping')
                   TextButton(onPressed: stop, child: const Text('Stop')),
               ],

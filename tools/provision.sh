@@ -9,15 +9,12 @@ dir=${1:?Pass an absolute encrypted backup directory outside Git}
 [[ "$dir" = /* && -d "$dir" && ! -L "$dir" ]]
 if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then exit 1; fi
 file="$dir/chutki.jks"
-if [[ ! -e "$file" ]]; then
-  [[ -z $(gh api "repos/$repo/actions/variables" --jq '.variables[] | select(.name=="CERT_SHA256")') ]] || exit 1
-  echo "Save the new password separately in your password manager. Use the same key password."
-  keytool -genkeypair -keystore "$file" -storetype PKCS12 -alias chutki -keyalg RSA -keysize 3072 -validity 12000 -dname 'CN=Chutki Beti'
-fi
+[[ -f "$file" ]] || { echo "Original signing key required. Do not generate a replacement."; exit 1; }
 read -rsp "Signing password: " TRIAL_PASSWORD
 echo
 export TRIAL_PASSWORD
 fingerprint=$(keytool -exportcert -alias chutki -keystore "$file" -storepass:env TRIAL_PASSWORD | openssl dgst -sha256 | awk '{print $NF}')
+[[ "$fingerprint" == "$(cat "$(dirname "$0")/signer.sha256")" ]] || { echo "Unexpected certificate"; exit 1; }
 prior=$(gh api "repos/$repo/actions/variables" --jq '.variables[] | select(.name=="CERT_SHA256") | .value')
 [[ -z "$prior" || "$prior" == "$fingerprint" ]] || { echo 'Certificate mismatch'; exit 1; }
 gh variable set CERT_SHA256 --repo "$repo" --body "$fingerprint"

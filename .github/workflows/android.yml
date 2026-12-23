@@ -34,6 +34,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.32.8
+      - run: python3 tools/voice_assets.py
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: sudo apt-get install -y libsqlite3-dev
@@ -55,6 +56,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.32.8
+      - run: python3 tools/voice_assets.py
       - run: flutter pub get --enforce-lockfile
       - name: Build and check signer
         env:
@@ -69,7 +71,7 @@ jobs:
           export TRIAL_STORE="$RUNNER_TEMP/trial.jks"
           trap 'rm -f "$TRIAL_STORE"' EXIT
           test -n "$TRIAL_PASSWORD"
-          test -n "$EXPECTED"
+          test "$EXPECTED" = "$(cat tools/signer.sha256)"
           printf %s "$STORE_B64" | base64 -d > "$TRIAL_STORE"
           unset STORE_B64
           flutter build apk --release --dart-define="PREMIUM_TRIAL=$PREMIUM" --dart-define="CHAT_ORIGIN=$CHAT_ORIGIN"

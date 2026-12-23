@@ -52,3 +52,7 @@ app.*.map.json
 *.pem
 /assets/chutki.jpg
 /android/build/
+
+/android/app/libs/sherpa.aar
+/android/app/src/main/assets/speaker.onnx
+/android/.kotlin/

@@ -46,9 +46,11 @@ android {
     }
     buildTypes {
         release {
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("trial")
         }
     }
 }
 flutter { source = "../.." }
 dependencies { implementation("androidx.documentfile:documentfile:1.0.1"); implementation("androidx.appcompat:appcompat:1.7.0") }
+dependencies { implementation(files("libs/sherpa.aar")) }

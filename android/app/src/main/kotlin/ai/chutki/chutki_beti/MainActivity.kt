@@ -12,6 +12,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    private val voice by lazy { Voice(this) }
+    override fun onPause() { voice.cancel(); super.onPause() }
     private var pending: MethodChannel.Result? = null
     private var pdf: ByteArray? = null
 
@@ -19,9 +21,11 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(engine)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         MethodChannel(engine.dartExecutor.binaryMessenger, "chutki/actions").setMethodCallHandler { call, result ->
+            if(call.method=="cancelVoice"){voice.cancel();result.success(true);return@setMethodCallHandler}
             val arg = call.argument<String>("text").orEmpty()
             try {
                 check(!getSystemService(KeyguardManager::class.java).isDeviceLocked)
+                if(call.method=="sampleVoice"){voice.sample(result);return@setMethodCallHandler}
                 if(call.method=="mediaSupported") {
                     result.success(android.os.Build.VERSION.SDK_INT>=29)
                     return@setMethodCallHandler
