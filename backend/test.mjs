@@ -1,7 +1,13 @@
+import {limit,indiaTime} from './budget.mjs';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
+assert.equal(limit(10,1000000),80000);
+assert.equal(limit(10,17024),17024);
+assert.throws(()=>limit(0,80000));
+assert.equal(indiaTime(Date.parse('2026-01-01T18:29:59Z')),'2026-01-01T23:59');
+assert.equal(indiaTime(Date.parse('2026-01-01T18:30:00Z')),'2026-01-02T00:00');
 const token='a'.repeat(64);
-Object.assign(process.env,{TOKEN_HASH:createHash('sha256').update(token).digest('hex'),OPENAI_API_KEY:'fake',DAILY_CALLS:'10',DAILY_MICRO_USD:'17024',INPUT_MICRO_USD_PER_M:'1000000',OUTPUT_MICRO_USD_PER_M:'1000000',DB_PATH:'/tmp/trial-'+process.pid,PORT:''});
+Object.assign(process.env,{TOKEN_HASH:createHash('sha256').update(token).digest('hex'),OPENAI_API_KEY:'fake',DAILY_INR:'10',DAILY_CALLS:'10',DAILY_MICRO_USD:'17024',INPUT_MICRO_USD_PER_M:'1000000',OUTPUT_MICRO_USD_PER_M:'1000000',DB_PATH:'/tmp/trial-'+process.pid,PORT:''});
 const {server}=await import('./server.mjs');
 const request=fetch;
 global.fetch=async()=>Response.json({output:[{content:[{type:'output_text',text:'Hello'}]}]});
@@ -15,6 +21,6 @@ server.listen(0,'127.0.0.1',async()=>{
  global.fetch=async()=>{throw Error()};
  assert.equal((await post()).status,503);
  assert.equal((await post()).status,429);
- console.log('6 assertions passed');
+ console.log('11 assertions passed');
  }finally{server.close();}
 });

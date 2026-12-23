@@ -1,10 +1,12 @@
+import {limit,indiaTime} from './budget.mjs';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,timingSafeEqual} from 'node:crypto';
 const {TOKEN_HASH,OPENAI_API_KEY,DB_PATH,DAILY_CALLS,PORT}=process.env;
 // Require an owner-supplied conservative price ceiling in micro-USD per
 // million tokens. Reserve a full request at that ceiling before the API call.
-const [budget,inputRate,outputRate]=['DAILY_MICRO_USD','INPUT_MICRO_USD_PER_M','OUTPUT_MICRO_USD_PER_M'].map(k=>Number(process.env[k]));
+const [usdLimit,inputRate,outputRate]=['DAILY_MICRO_USD','INPUT_MICRO_USD_PER_M','OUTPUT_MICRO_USD_PER_M'].map(k=>Number(process.env[k]));
+const budget=limit(Number(process.env.DAILY_INR),usdLimit);
 if(![budget,inputRate,outputRate].every(v=>Number.isSafeInteger(v)&&v>0&&v<=1e9))throw Error('Configure limits');
 const reservePrice=Math.ceil((8192*inputRate+320*outputRate)/1e6);
 const cap=Number(DAILY_CALLS);
@@ -32,7 +34,7 @@ export const server=http.createServer(async(req,res)=>{
  for await(const chunk of req){body+=chunk;if(body.length>8192)return send(413);}
  const {message}=JSON.parse(body);
  if(typeof message!=='string'||!message.trim()||message.length>1500)return send(400);
- const now=new Date().toISOString();
+ const now=indiaTime();
  if(!reserve(now.slice(0,16),5)||!reserve(now.slice(0,10),cap)||!reserve('cost:'+now.slice(0,10),budget,reservePrice))return send(429);
  }catch{return send(400);}
  try{
@@ -44,7 +46,7 @@ export const server=http.createServer(async(req,res)=>{
  if(!response.ok)return send(502);
  const data=await response.json();
  if(data.usage){
- const date=new Date().toISOString().slice(0,10);
+ const date=indiaTime().slice(0,10);
  for(const field of ['input_tokens','output_tokens']){
  const value=data.usage[field];
  if(Number.isSafeInteger(value)&&value>0)reserve(field+':'+date,Number.MAX_SAFE_INTEGER,value);
