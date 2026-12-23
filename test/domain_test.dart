@@ -1,0 +1,50 @@
+import 'package:chutki_beti/domain.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test("offline drafts", () {
+    expect(
+      ledgerDraft(
+        normalize(
+          "Chutki, today I gave Ramesh 500 rupees. Remember it.",
+          "Chutki Beti",
+        ),
+      )?["Amount"],
+      "500",
+    );
+    expect(ledgerDraft("आज मैंने रमेश को 500 रुपये दिए")?["type"], "Given");
+    expect(ledgerDraft("pay 500"), isNull);
+  });
+  test('stop takes precedence', () {
+    for (final s in [
+      'Chutki, sleep!',
+      'रुको',
+      'থামো',
+      'ରୁହ',
+      'ఆపు',
+      'நிறுத்து',
+    ]) {
+      expect(isStop(normalize(s, 'Mira')), true);
+    }
+  });
+  test('no arbitrary app dispatch', () {
+    for (final s in [
+      'open bank',
+      'upi://pay',
+      'open com.example',
+      'pay 500',
+      'open camera',
+    ]) {
+      expect(parse(s, 'Chutki'), isNull);
+    }
+    expect(parse('Chutki, maps Delhi', 'Chutki'), ('maps', 'Delhi'));
+  });
+  test('INR and tax rounding', () {
+    expect(money(Bill(3, paise('19.99'), 1800).total), '70.76');
+    expect(Bill(1, 1, 5000).tax, 1);
+    expect(() => paise('1.001'), throwsFormatException);
+    expect(() => paise('-10'), throwsFormatException);
+    expect(validGstin('27AAPFU0939F1ZV'), true);
+    expect(validGstin('27AAPFU0939F1ZW'), false);
+  });
+}

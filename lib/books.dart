@@ -1,0 +1,452 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'domain.dart';
+import 'vault.dart';
+
+typedef RecordMap = Map<String, dynamic>;
+
+class Books extends StatefulWidget {
+  final Vault vault;
+  final String folder;
+  final RecordMap? draft;
+  const Books(this.vault, this.folder, {super.key, this.draft});
+  @override
+  State<Books> createState() => _BooksState();
+}
+
+class _BooksState extends State<Books> with WidgetsBindingObserver {
+  String book = 'Personal', query = '';
+  List<RecordMap> rows = [];
+  bool locked = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final draft = widget.draft;
+    if (draft != null) {
+      query = draft['query'] ?? '';
+      if (!draft.containsKey('query')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !locked) {
+            edit(draft);
+          }
+        });
+      }
+    }
+    reload();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && mounted) {
+      locked = true;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
+
+  void info(String s) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+    }
+  }
+
+  Future<void> reload() async {
+    final key = book;
+    try {
+      final data = await widget.vault.read(key);
+      if (mounted && key == book) setState(() => rows = data);
+    } catch (_) {
+      info('Cannot decrypt records. No data was reset.');
+    }
+  }
+
+  Future<void> edit([RecordMap? old]) async {
+    final invoice = book == 'Invoices';
+    final fields = invoice
+        ? [
+            'Number',
+            'Business',
+            'Customer',
+            'Item',
+            'Quantity',
+            'Rate',
+            'GST % (optional)',
+            'GSTIN (if taxed)',
+          ]
+        : ['Name', 'Amount', 'Description'];
+    final values = {
+      for (final field in fields) field: old?[field]?.toString() ?? '',
+    };
+    final kinds = [
+      'Income',
+      'Expense',
+      'Given',
+      'Received',
+      if (book == 'Business') ...['Customer due', 'Supplier due'],
+    ];
+    String type = old?['type'] ?? kinds.first;
+    String date =
+        old?['date'] ??
+        DateTime.now()
+            .toIso8601String()
+            .substring(0, 16)
+            .replaceFirst('T', ' ');
+    final form = GlobalKey<FormState>();
+    final record = await showDialog<RecordMap>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) => AlertDialog(
+          title: Text(invoice ? 'Invoice' : book),
+          content: SingleChildScrollView(
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!invoice)
+                    DropdownButton<String>(
+                      value: type,
+                      isExpanded: true,
+                      items: [
+                        for (final k in kinds)
+                          DropdownMenuItem(value: k, child: Text(k)),
+                      ],
+                      onChanged: (v) => update(() => type = v!),
+                    ),
+                  TextButton(
+                    onPressed: () async {
+                      final d = await showDatePicker(
+                        context: c,
+                        firstDate: DateTime(1900),
+                        lastDate: DateTime(2100),
+                      );
+                      if (d == null || !c.mounted) return;
+                      final time = await showTimePicker(
+                        context: c,
+                        initialTime: TimeOfDay.now(),
+                      );
+                      if (time != null && c.mounted) {
+                        update(
+                          () => date =
+                              DateTime(
+                                    d.year,
+                                    d.month,
+                                    d.day,
+                                    time.hour,
+                                    time.minute,
+                                  )
+                                  .toIso8601String()
+                                  .substring(0, 16)
+                                  .replaceFirst('T', ' '),
+                        );
+                      }
+                    },
+                    child: Text(date),
+                  ),
+                  for (final f in fields)
+                    TextFormField(
+                      initialValue: values[f],
+                      maxLength: 100,
+                      decoration: InputDecoration(labelText: f),
+                      onChanged: (v) => values[f] = v.trim(),
+                      validator: (_) {
+                        final v = values[f]!;
+                        if (f == 'Description') return null;
+                        if (f == 'GSTIN (if taxed)') {
+                          if (v.isEmpty &&
+                              values['GST % (optional)']!.isEmpty) {
+                            return null;
+                          }
+                          return validGstin(v)
+                              ? null
+                              : 'Check GSTIN and checksum';
+                        }
+                        if (f == 'GST % (optional)' && v.isEmpty) return null;
+                        if (v.isEmpty) return 'Required';
+                        if (invoice && v.contains(RegExp(r'[^ -~]'))) {
+                          return 'Use Latin PDF text (ASCII)';
+                        }
+                        if (f == 'Number' &&
+                            rows.any(
+                              (r) => r['Number'] == v && r['id'] != old?['id'],
+                            )) {
+                          return 'Already used';
+                        }
+                        try {
+                          if (f == 'Quantity' &&
+                              (int.parse(v) < 1 || int.parse(v) > 10000)) {
+                            return 'Enter 1–10000';
+                          }
+                          if ((f == 'Amount' || f == 'Rate') && paise(v) == 0) {
+                            return 'Enter a positive amount';
+                          }
+                          if (f.startsWith('GST %') && paise(v) > 10000) {
+                            return 'Maximum 100%';
+                          }
+                        } catch (_) {
+                          return 'Check number';
+                        }
+                        return null;
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!form.currentState!.validate()) return;
+                Navigator.pop(c, <String, dynamic>{
+                  ...values,
+                  'date': date,
+                  'type': invoice ? 'Invoice' : type,
+                  if (old?['id'] != null) 'id': old!['id'],
+                });
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (record == null || locked) return;
+    try {
+      await widget.vault.save(book, record);
+      await reload();
+    } catch (_) {
+      info('Save failed');
+    }
+  }
+
+  Future<void> remove(RecordMap row) async {
+    final key = book;
+    if (await showDialog<bool>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text('Delete this record?'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: const Text('Delete'),
+                  ),
+                ],
+              ),
+            ) !=
+            true ||
+        locked) {
+      return;
+    }
+    try {
+      await widget.vault.remove(key, row['id']);
+      await reload();
+      if (!mounted || locked) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Record removed'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              if (!mounted || locked) return;
+              try {
+                final copy = RecordMap.of(row)..remove('id');
+                if (key == 'Invoices' &&
+                    (await widget.vault.read(
+                      key,
+                    )).any((r) => r['Number'] == copy['Number'])) {
+                  info('Number in use');
+                  return;
+                }
+                await widget.vault.save(key, copy);
+                await reload();
+              } catch (_) {
+                info('Restore failed');
+              }
+            },
+          ),
+        ),
+      );
+    } catch (_) {
+      info('Delete failed');
+    }
+  }
+
+  Future<void> preview(RecordMap row) async {
+    final bytes = await invoicePdf(row);
+    if (!mounted || locked) return;
+    final folder = widget.folder;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (c) => Scaffold(
+          appBar: AppBar(
+            title: Text('Invoice ${row["Number"]}'),
+            actions: [
+              IconButton(
+                tooltip: 'Select parent folder',
+                icon: const Icon(Icons.save_alt),
+                onPressed: () async {
+                  try {
+                    await const MethodChannel(
+                      'chutki/actions',
+                    ).invokeMethod('save', {'text': folder, 'bytes': bytes});
+                  } catch (_) {
+                    if (c.mounted) info('Cannot save PDF');
+                  }
+                },
+              ),
+            ],
+          ),
+          body: PdfPreview(
+            build: (_) => bytes,
+            canChangeOrientation: false,
+            canChangePageFormat: false,
+            canDebug: false,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered =
+        rows
+            .where((r) => r.values.join(' ').toLowerCase().contains(query))
+            .toList()
+          ..sort((a, b) => b['date'].compareTo(a['date']));
+    final net = filtered.fold<int>(
+      0,
+      (v, r) =>
+          v +
+          switch (r['type']) {
+            'Income' || 'Received' => paise(r['Amount']),
+            'Expense' || 'Given' => -paise(r['Amount']),
+            _ => 0,
+          },
+    );
+    return Scaffold(
+      appBar: AppBar(title: const Text('Private records')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => edit(),
+        child: const Icon(Icons.add),
+      ),
+      body: Column(
+        children: [
+          SegmentedButton<String>(
+            segments: [
+              for (final k in ['Personal', 'Business', 'Invoices'])
+                ButtonSegment(value: k, label: Text(k)),
+            ],
+            selected: {book},
+            onSelectionChanged: (v) {
+              setState(() {
+                book = v.first;
+                rows = [];
+                query = '';
+              });
+              reload();
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextFormField(
+              key: ValueKey(book),
+              initialValue: query,
+              decoration: const InputDecoration(
+                hintText: 'Search name or YYYY-MM-DD',
+              ),
+              onChanged: (s) => setState(() => query = s.toLowerCase()),
+            ),
+          ),
+          if (book != 'Invoices') Text('Cash change  •  INR ${money(net)}'),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.only(bottom: 90),
+              itemCount: filtered.length,
+              itemBuilder: (c, i) {
+                final row = filtered[i];
+                return ListTile(
+                  title: Text(
+                    book == 'Invoices'
+                        ? '#${row["Number"]} · ${row["Customer"]}'
+                        : '${row["type"]} · ${row["Name"]} · INR ${row["Amount"]}',
+                  ),
+                  subtitle: Text('${row["date"]} ${row["Description"] ?? ""}'),
+                  onTap: () => edit(row),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (book == 'Invoices')
+                        IconButton(
+                          onPressed: () => preview(row),
+                          icon: const Icon(Icons.picture_as_pdf),
+                        ),
+                      IconButton(
+                        onPressed: () => remove(row),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<Uint8List> invoicePdf(RecordMap r) async {
+  final gst = r['GST % (optional)'] as String;
+  final bill = Bill(
+    int.parse(r['Quantity']),
+    paise(r['Rate']),
+    gst.isEmpty ? 0 : paise(gst),
+  );
+  final doc = pw.Document();
+  doc.addPage(
+    pw.MultiPage(
+      build: (_) => [
+        pw.Header(level: 0, text: 'INVOICE   #${r["Number"]}'),
+        pw.Text(r['date']),
+        pw.SizedBox(height: 24),
+        pw.Text('From: ${r["Business"]}'),
+        if (gst.isNotEmpty) pw.Text('GSTIN: ${r["GSTIN (if taxed)"]}'),
+        pw.Text('Bill to: ${r["Customer"]}'),
+        pw.SizedBox(height: 36),
+        pw.TableHelper.fromTextArray(
+          headers: ['Description', 'Qty', 'Rate (INR)', 'Subtotal'],
+          data: [
+            [r['Item'], r['Quantity'], r['Rate'], money(bill.subtotal)],
+          ],
+        ),
+        pw.SizedBox(height: 18),
+        if (gst.isNotEmpty) pw.Text('GST ($gst%): INR ${money(bill.tax)}'),
+        pw.Divider(),
+        pw.Text(
+          'Grand total: INR ${money(bill.total)}',
+          style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+        ),
+      ],
+    ),
+  );
+  return doc.save();
+}
