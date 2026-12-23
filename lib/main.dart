@@ -1,3 +1,4 @@
+import 'capture.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -38,12 +39,31 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   double rate = .48;
   bool demo = false, voice = true, busy = false;
   Uint8List? avatar;
+  Map<String, dynamic> savedPrefs = {};
   BuildContext get page => nav.currentState!.overlay!.context;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     restore();
+    loadDefault();
+  }
+
+  Uint8List? supplied;
+  Future<void> loadDefault() async {
+    try {
+      final photo = await rootBundle.load('assets/chutki.jpg');
+      if (mounted) {
+        setState(
+          () => supplied = photo.buffer.asUint8List(
+            photo.offsetInBytes,
+            photo.lengthInBytes,
+          ),
+        );
+      }
+    } on FlutterError {
+      // Public builds use the letter avatar when no private asset is supplied.
+    }
   }
 
   Future<void> restore() async {
@@ -51,6 +71,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       final data = jsonDecode(await secure.read(key: 'prefs') ?? '{}');
       if (!mounted) return;
       setState(() {
+        savedPrefs = data;
         lang = data['lang'] ?? lang;
         user = data['user'] ?? '';
         voice = data['voice'] ?? true;
@@ -71,6 +92,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       await secure.write(
         key: 'prefs',
         value: jsonEncode({
+          ...savedPrefs,
           'lang': lang,
           'user': user,
           'voice': voice,
@@ -140,13 +162,14 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     if (mounted && epoch == id) setState(() => phase = 'Sleeping');
   }
 
-  Future<void> mic() async {
+  Future<void> mic([ValueChanged<String>? camera]) async {
     if (phase == 'Listening') {
       await stop();
       return;
     }
+    final id = epoch + 1;
     await stop();
-    final id = epoch;
+    if (id != epoch || !mounted) return;
     try {
       final ready = await speech.initialize(
         onError: (e) {
@@ -172,11 +195,18 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         listenFor: const Duration(seconds: 25),
         onResult: (r) {
           if (epoch != id) return;
+          if (camera != null) {
+            if (r.finalResult) {
+              stop();
+              camera(r.recognizedWords);
+            }
+            return;
+          }
           if (isStop(normalize(r.recognizedWords, name))) {
             stop();
             return;
           }
-          if (r.finalResult) submit(r.recognizedWords);
+          if (r.finalResult) submit(r.recognizedWords, spoken: true);
         },
       );
     } catch (_) {
@@ -206,11 +236,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         ),
       ) ??
       false;
-  Future<void> submit(String raw) async {
+  Future<void> submit(String raw, {bool spoken = false}) async {
     final text = raw.trim();
     input.clear();
+    final id = epoch + 1;
     await stop();
-    final id = epoch;
+    if (id != epoch || !mounted) return;
     final s = normalize(text, name);
     if (text.isEmpty || isStop(s)) return;
     final draft = ledgerDraft(s);
@@ -225,6 +256,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
     setState(() {
       messages.add((true, text));
+      if (messages.length > 40) messages.removeAt(0);
       file = '';
       phase = 'Processing';
     });
@@ -252,6 +284,36 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       );
     }
     try {
+      if (spoken && const {'open camera', 'कैमरा खोलो'}.contains(s)) {
+        if (!await confirm(
+              'Open the visible rear camera? Photos and videos need separate commands.',
+            ) ||
+            id != epoch) {
+          return;
+        }
+        if (!await LocalAuthentication().authenticate(
+          localizedReason: 'Authorize camera access',
+          options: const AuthenticationOptions(biometricOnly: true),
+        )) {
+          return;
+        }
+        if (!mounted ||
+            id != epoch ||
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed) {
+          return;
+        }
+        if (await bridge.invokeMethod<bool>('mediaSupported') != true) {
+          notice('Gallery capture requires Android 10 or newer.');
+          return;
+        }
+        if (id == epoch) {
+          await nav.currentState!.push(
+            MaterialPageRoute(builder: (_) => Capture(mic, stop)),
+          );
+        }
+        return;
+      }
       if (action != null) {
         final (key, arg) = action;
         final args = <String, dynamic>{'text': arg};
@@ -598,9 +660,9 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                             CircleAvatar(
                               radius: 66,
                               backgroundColor: palette[color],
-                              foregroundImage: avatar == null
+                              foregroundImage: (avatar ?? supplied) == null
                                   ? null
-                                  : MemoryImage(avatar!),
+                                  : MemoryImage((avatar ?? supplied)!),
                               child: const Text(
                                 'च',
                                 style: TextStyle(

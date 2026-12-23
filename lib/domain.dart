@@ -64,26 +64,55 @@ bool isStop(String s) => const {
   'ரத்து',
 }.contains(s);
 (String, String)? parse(String input, String name) {
-  final s = normalize(input, name).replaceFirst(RegExp(r'^open '), '');
-  for (final action in actions.keys) {
-    if (s == action) return (action, '');
-    if (s.startsWith('$action ') &&
-        const {
-          'maps',
-          'music',
-          'dial',
-          'sms',
-          'whatsapp',
-          'email',
-          'reminder',
-        }.contains(action)) {
-      return (
-        action,
-        input
-            .trim()
-            .substring(input.trim().length - s.length + action.length + 1)
-            .trim(),
-      );
+  final raw = input.trim();
+  final s = normalize(raw, name).replaceFirst(RegExp(r'^open '), '');
+  const exact = {
+    'कॉन्टैक्ट खोलो': 'contacts',
+    'संपर्क खोलो': 'contacts',
+    'कैलेंडर खोलो': 'calendar',
+    'सेटिंग खोलो': 'settings',
+    'मैप खोलो': 'maps',
+    'मैप्स खोलो': 'maps',
+    'मानचित्र खोलो': 'maps',
+    'नक्शा खोलो': 'maps',
+    'মানচিত্র খোলো': 'maps',
+    'ମାନଚିତ୍ର ଖୋଲ': 'maps',
+    'మ్యాప్స్ తెరువు': 'maps',
+    'வரைபடம் திற': 'maps',
+    'ক্যালেন্ডার খোলো': 'calendar',
+    'କ୍ୟାଲେଣ୍ଡର ଖୋଲ': 'calendar',
+    'క్యాలెండర్ తెరువు': 'calendar',
+    'காலண்டர் திற': 'calendar',
+    'google maps': 'maps',
+    'spotify': 'music',
+    'call': 'dial',
+    'डायल करो': 'dial',
+  };
+  if (exact.containsKey(s)) return (exact[s]!, '');
+  if (actions.containsKey(s)) return (s, '');
+  const args = {
+    'google maps': 'maps',
+    'maps': 'maps',
+    'music': 'music',
+    'dial': 'dial',
+    'call': 'dial',
+    'sms': 'sms',
+    'whatsapp': 'whatsapp',
+    'email': 'email',
+    'reminder': 'reminder',
+    'नक्शा': 'maps',
+    'संगीत': 'music',
+    'डायल': 'dial',
+    'ईमेल': 'email',
+    'व्हाट्सएप': 'whatsapp',
+    'रिमाइंडर': 'reminder',
+  };
+  for (final e in args.entries) {
+    if (s.startsWith('${e.key} ')) {
+      final tail = s.substring(e.key.length + 1);
+      final start = raw.toLowerCase().lastIndexOf(tail);
+      if (start < 0 || start >= raw.length) return null;
+      return (e.value, raw.substring(start).trim());
     }
   }
   return null;
@@ -144,17 +173,19 @@ Map<String, dynamic>? ledgerDraft(String s) {
   final hi = RegExp(
     r'^(?:आज )?मैंने (.+?) (को|से) (\d{1,9}) (?:रुपए|रुपये) (दिए|लिए)$',
   ).firstMatch(s);
-  if (en != null)
+  if (en != null) {
     return {
       'type': en[1] == 'gave' ? 'Given' : 'Received',
       'Name': en[2],
       'Amount': en[3],
     };
-  if (hi != null && ((hi[2] == 'को') == (hi[4] == 'दिए')))
+  }
+  if (hi != null && ((hi[2] == 'को') == (hi[4] == 'दिए'))) {
     return {
       'type': hi[2] == 'को' ? 'Given' : 'Received',
       'Name': hi[1],
       'Amount': hi[3],
     };
+  }
   return null;
 }

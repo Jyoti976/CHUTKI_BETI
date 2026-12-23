@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,14 +15,14 @@ class Vault {
   Vault(this.db, this.key);
   static Future<void> indexBooks(Database db) =>
       db.execute('CREATE INDEX entries_book ON entries(book, id)');
+  static const schema =
+      'CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT NOT NULL, payload BLOB NOT NULL)';
   static Future<Vault> open() async {
     final db = await openDatabase(
       'chutki.db',
       version: 2,
       onCreate: (db, v) async {
-        await db.execute(
-          'CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT NOT NULL, payload BLOB NOT NULL)',
-        );
+        await db.execute(schema);
         await indexBooks(db);
       },
       onUpgrade: (db, from, to) async {
@@ -74,10 +75,7 @@ class Vault {
     await db.transaction((tx) async {
       final id =
           data['id'] ??
-          await tx.insert('entries', {
-            'book': book,
-            'payload': <int>[0],
-          });
+          await tx.insert('entries', {'book': book, 'payload': Uint8List(1)});
       final box = await cipher.encrypt(
         utf8.encode(jsonEncode(data)),
         secretKey: key,
@@ -85,7 +83,7 @@ class Vault {
       );
       if (await tx.update(
             'entries',
-            {'payload': box.concatenation()},
+            {'payload': Uint8List.fromList(box.concatenation())},
             where: 'id=? AND book=?',
             whereArgs: [id, book],
           ) !=

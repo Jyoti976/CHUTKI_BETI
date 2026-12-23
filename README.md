@@ -1,3 +1,65 @@
 # Chutki Beti
 
-Android internal trial 0.1.0+1, in development. GitHub repository name: CHUTKI_BETI.
+**Internal Android trial source · 0.1.0+1 · Jyoti976/CHUTKI_BETI**
+
+This is development code. Read [the implementation and test report](REPORT.md) before trying it. Use fictitious records until the device and upgrade tests pass. Keep the repository private before adding the supplied portrait or distributing a trial. No payment, subscription or voice enrollment is required.
+
+## Build
+
+For the private build place the supplied image at assets/chutki.jpg on the build machine. This file is ignored by Git. The APK will contain its image bytes. The public source falls back to a letter. Linux test runners require the SQLite shared library (libsqlite3-dev).
+
+Use Flutter 3.32.8 (Dart 3.8), Android command-line tools, Android 35, NDK 27.0.12077973, Java 17, Python 3 and Node 24. Review and accept Android terms for your own environment. Flutter regenerates the standard ignored Gradle launchers on build.
+
+```sh
+flutter pub get --enforce-lockfile
+flutter analyze
+flutter test
+python3 test/migration.py
+node backend/test.mjs
+flutter build apk --debug
+```
+
+Use a disposable emulator for debug builds. Never use a debug build for the owner's permanent install. Release signing has no debug fallback. The application ID is `ai.chutki.chutki_beti`. The package ID and release certificate must stay unchanged. Android 6+ is targeted. Camera capture is restricted to Android 10+.
+
+## Try the interface
+
+- Tap the microphone for a single utterance or type **help**. Select the speech language under Settings. Android speech services and language packs determine availability, offline recognition and audio processing.
+- In demo mode try **maps Delhi**, **music Lata**, **reminder Dentist**, **sms Hello**, **whatsapp Hello**, **email Hello**. Exit demo mode to review the proposed handoff. The recipient, final send, calendar save, notification and navigation are controlled by the receiving app. No notification is guaranteed by this handoff.
+- Say **Chutki, sleep** while listening, or use Stop. During speech output use the stop button. OS actions already handed off cannot be recalled. Attachments display local selection only.
+- On supported phones say **open camera**, confirm, authenticate and grant permission. The visible camera has its own mic. Say **take photo**, **start video recording** or **stop video recording** separately. Video is silent. Stop recording saves to the gallery. Closing or backgrounding ends the session. Use only test subjects with consent.
+- Tap the book icon and authenticate with enrolled device biometrics. Try **आज मैंने रमेश को 500 रुपये दिए** or **Today I gave Ramesh 500 rupees** to review a personal entry. **Records for Ramesh** filters the personal ledger. Choose Business for separate cash and due entries. The displayed cash change excludes due entries. Filter using names or ISO dates. Tap an entry to correct it or use the bin and temporary Undo.
+- Invoices support one item per bill and ASCII fields in this build. Enter the seller and customer details, unique number, rate and quantity. GST is optional. Supply the applicable rate and seller GSTIN for taxed bills. Verify jurisdiction, registration and tax applicability independently. No statutory compliance claim is made. Use the PDF icon to preview, print or share. Choose a writable parent folder to create an assistant-name/Invoices subfolder. Some providers restrict the Documents root. PDFs, shared files and gallery media leave encrypted app storage. Export can relock accounts.
+- Free is the default. Set the manual workflow Premium checkbox or build with `--dart-define=PREMIUM_TRIAL=true` to test name, profile image, theme and speaking speed. This flag is for developer trials only. Ledger and invoice tests are available in either build. Never distribute such a flag as commercial proof of entitlement.
+
+## Offline and online operation
+
+The app works locally for typed commands, demo and accounts without a server. The chat UI keeps a bounded in-memory session. Clear it and the access token in Privacy Center. Do not type secrets. No OpenAI key belongs in Dart, a GitHub variable, a Dart define or a chat message.
+
+The single-owner backend is in `backend/server.mjs`. Use a trusted TLS reverse proxy and a persistent private SQLite volume. Never expose its HTTP port directly. Do not enable a paid deployment without approval. A Render-style service can run `node backend/server.mjs` on Node 24 behind TLS with a persistent volume, platform PORT and TRUST_TLS_PROXY=yes. Otherwise it listens on loopback. Configure proxy request limits, IP throttling and no request body or Authorization logging. Disable direct ingress to the origin. Store the following in a hosting secret manager.
+
+| Setting | Value |
+| --- | --- |
+| OPENAI_API_KEY | Restricted project API key kept on the server |
+| TOKEN_HASH | Lowercase SHA-256 hex of the literal 64-character random lowercase hex trial token. Generate 32 random bytes in an owner's password manager. Save the raw hex privately, enter it in the app Privacy Center and rotate on loss. |
+| PORT, DB_PATH | Service port and absolute writable path to a persistent private database |
+| DAILY_CALLS | Owner-approved integer 1–500, with an additional 5 requests/minute |
+| DAILY_MICRO_USD | Daily budget in millionths of a US dollar |
+| INPUT_MICRO_USD_PER_M, OUTPUT_MICRO_USD_PER_M | Verified conservative upper prices in microdollars per million tokens for the configured model. Update when pricing changes. |
+
+Start with AI disabled. Verify current pricing, funding limits and endpoint ownership first. Set CHAT_ORIGIN as an HTTPS origin without a path using a GitHub Actions variable or Dart define. Only the explicitly confirmed text is sent to /chat. The server uses OpenAI Responses with store=false, no tools, 1500 characters, and 320 output tokens. It reserves an estimated maximum cost for 8192 input and 320 output tokens before each request, including failed calls. Inspect the SQLite usage table for UTC buckets, reserved estimates and reported token counts. This is an application cap dependent on accurate pricing, not a provider billing guarantee. Keep provider spend alerts. The server stores no chat text. Service providers may have their own retention policies. Paid transcription remains disabled.
+
+## Signing and installation
+
+1. Restrict repository access, review the workflow and protect main and the internal-trial environment. Only trusted maintainers may edit release code. Actions can incur charges on private repositories exceeding included minutes. Verify available quota before running.
+2. For the first release only, on a trusted owner machine with GitHub CLI, Java keytool and OpenSSL, mount an encrypted backup directory outside Git. Run `bash tools/provision.sh /absolute/path/to/encrypted-backup`. Use a strong password stored separately. The script targets only Jyoti976/CHUTKI_BETI. Keep a second encrypted offline copy and verify recovery before distribution. Never regenerate after install. The script needs repository secrets and variables access. It sets TRIAL_STORE_B64, TRIAL_PASSWORD and the public CERT_SHA256 fingerprint.
+3. Push the reviewed source. Run **Android trial** manually on main with signed enabled. Check that tests and APK verification succeeded and download the internal artifact before expiry. Compare the certificate fingerprint against the offline original. Keep an independent release archive. On Android authorize only the trusted installer temporarily and open the verified signed APK. Disable that installer permission again afterwards.
+4. For updates increment the pubspec build number and check the signer, then install over the existing app. Never clear storage or uninstall to resolve signing errors. Preserve a test device and compare data before and after. See [version history](CHANGELOG.md).
+
+## Layout
+
+- lib/main.dart contains chat, preferences, audio lifecycle and action approval.
+- lib/domain.dart contains local commands, ledger parsing and money rules.
+- lib/capture.dart contains foreground camera controls.
+- lib/books.dart and lib/vault.dart contain accounting, PDF and encrypted SQLite records.
+- android/app/src/main contains Android intents, media and directory export.
+- backend, test, tools and .github/workflows contain service, checks and release operations.

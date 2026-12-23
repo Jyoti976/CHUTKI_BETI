@@ -36,6 +36,7 @@ jobs:
           flutter-version: 3.32.8
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
+      - run: sudo apt-get install -y libsqlite3-dev
       - run: flutter test
       - run: flutter build apk --debug
   trial:

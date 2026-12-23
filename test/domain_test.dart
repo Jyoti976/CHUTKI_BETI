@@ -2,6 +2,18 @@ import 'package:chutki_beti/domain.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('draft punctuation and localized commands', () {
+    expect(parse('Chutki, SMS Hello!', 'Mira'), ('sms', 'Hello!'));
+    for (final s in [
+      'मैप खोलो',
+      'মানচিত্র খোলো',
+      'ମାନଚିତ୍ର ଖୋଲ',
+      'మ్యాప్స్ తెరువు',
+      'வரைபடம் திற',
+    ]) {
+      expect(parse(s, 'Mira'), ('maps', ''));
+    }
+  });
   test("offline drafts", () {
     expect(
       ledgerDraft(

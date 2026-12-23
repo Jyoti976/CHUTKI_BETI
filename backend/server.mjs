@@ -2,14 +2,20 @@ import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,timingSafeEqual} from 'node:crypto';
 const {TOKEN_HASH,OPENAI_API_KEY,DB_PATH,DAILY_CALLS,PORT}=process.env;
+// Require an owner-supplied conservative price ceiling in micro-USD per
+// million tokens. Reserve a full request at that ceiling before the API call.
+const [budget,inputRate,outputRate]=['DAILY_MICRO_USD','INPUT_MICRO_USD_PER_M','OUTPUT_MICRO_USD_PER_M'].map(k=>Number(process.env[k]));
+if(![budget,inputRate,outputRate].every(v=>Number.isSafeInteger(v)&&v>0&&v<=1e9))throw Error('Configure limits');
+const reservePrice=Math.ceil((8192*inputRate+320*outputRate)/1e6);
 const cap=Number(DAILY_CALLS);
 if (!/^[0-9a-f]{64}$/.test(TOKEN_HASH??'') || !OPENAI_API_KEY || !DB_PATH?.startsWith('/') ||
  !Number.isInteger(cap)||cap<1||cap>500) throw Error('Missing or invalid private configuration');
 process.umask(0o077);
 const db=new DatabaseSync(DB_PATH);
 db.exec('CREATE TABLE IF NOT EXISTS usage(period TEXT PRIMARY KEY,n INTEGER NOT NULL)');
-function reserve(period,max){
- return db.prepare('INSERT INTO usage VALUES(?,1) ON CONFLICT(period) DO UPDATE SET n=n+1 WHERE n<?').run(period,max).changes===1;
+function reserve(period,max,amount=1){
+ if(amount>max)return false;
+ return db.prepare('INSERT INTO usage VALUES(?,?) ON CONFLICT(period) DO UPDATE SET n=n+excluded.n WHERE n+excluded.n<=?').run(period,amount,max).changes===1;
 }
 export const server=http.createServer(async(req,res)=>{
  const send=(status,answer='')=>{
@@ -26,7 +32,7 @@ export const server=http.createServer(async(req,res)=>{
  const {message}=JSON.parse(body);
  if(typeof message!=='string'||!message.trim()||message.length>1500)return send(400);
  const now=new Date().toISOString();
- if(!reserve(now.slice(0,16),5)||!reserve(now.slice(0,10),cap))return send(429);
+ if(!reserve(now.slice(0,16),5)||!reserve(now.slice(0,10),cap)||!reserve('cost:'+now.slice(0,10),budget,reservePrice))return send(429);
  }catch{return send(400);}
  try{
  const response=await fetch('https://api.openai.com/v1/responses',{
@@ -35,9 +41,17 @@ export const server=http.createServer(async(req,res)=>{
  instructions:'You are Chutki Beti, a respectful, warm daughter-like assistant. Reply briefly in the user language including Hindi, Odia, Bengali, Telugu, Tamil or English. Translate or draft when requested. You have no device tools. Never claim actions, execute transactions, request secrets or invent live app facts.',
  input:JSON.parse(body).message}),signal:AbortSignal.timeout(18000)});
  if(!response.ok)return send(502);
- const answer=(await response.json()).output.flatMap(o=>o.content??[]).find(c=>c.type==='output_text')?.text;
+ const data=await response.json();
+ if(data.usage){
+ const date=new Date().toISOString().slice(0,10);
+ for(const field of ['input_tokens','output_tokens']){
+ const value=data.usage[field];
+ if(Number.isSafeInteger(value)&&value>0)reserve(field+':'+date,Number.MAX_SAFE_INTEGER,value);
+ }
+ }
+ const answer=data.output.flatMap(o=>o.content??[]).find(c=>c.type==='output_text')?.text;
  return answer?send(200,answer):send(502);
  }catch{return send(503);}
 });
 server.requestTimeout=12000;
-if(PORT)server.listen(Number(PORT),'127.0.0.1');
+if(PORT)server.listen(Number(PORT),process.env.TRUST_TLS_PROXY==='yes'?'0.0.0.0':'127.0.0.1');

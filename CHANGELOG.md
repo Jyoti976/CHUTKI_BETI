@@ -1,0 +1,14 @@
+# Version history
+
+| Version | State | Scope |
+|---|---|---|
+| 0.1.0+1 | In development | First Chutki Beti internal trial. No signed release published. |
+| 0.1.1+2 | Planned | Fix verified owner reports |
+| 0.2.0+3 | Requires approval | Approved improvements only |
+| 1.0.0 | Future | Stable after field testing. Assign a higher unused build code. |
+
+Retain package, signing key, preference keys, record key and additive database migrations. Never roll a build code backwards.
+
+## Trial issue log
+
+No owner field reports received. Before rollout, resolve the blockers in REPORT.md. During several days of use, report version, Android version and model, language, network state, permissions, exact steps with fictitious data, expected and actual result, frequency, battery impact and whether Stop worked. Exclude real contacts, faces, recordings, invoices, credentials and private chat. Record impact, owner approval, fix commit, target version and regression result before closing a report.

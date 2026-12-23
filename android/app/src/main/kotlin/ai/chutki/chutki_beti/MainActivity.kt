@@ -22,6 +22,35 @@ class MainActivity : FlutterFragmentActivity() {
             val arg = call.argument<String>("text").orEmpty()
             try {
                 check(!getSystemService(KeyguardManager::class.java).isDeviceLocked)
+                if(call.method=="mediaSupported") {
+                    result.success(android.os.Build.VERSION.SDK_INT>=29)
+                    return@setMethodCallHandler
+                }
+                if(call.method=="media") {
+                    require(android.os.Build.VERSION.SDK_INT>=29)
+                    val source=java.io.File(arg).canonicalFile
+                    require(source.path.startsWith(cacheDir.canonicalPath + "/") && source.isFile)
+                    val video=call.argument<Boolean>("video")==true
+                    Thread {
+                        try {
+                            val target=if(video) android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI else android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                            val values=android.content.ContentValues().apply {
+                                put("_display_name","Chutki-"+System.currentTimeMillis()+(if(video) ".mp4" else ".jpg"))
+                                put("mime_type",if(video) "video/mp4" else "image/jpeg")
+                                put("is_pending",1)
+                            }
+                            val uri=contentResolver.insert(target,values)!!
+                            try {
+                                contentResolver.openOutputStream(uri)!!.use { out -> source.inputStream().use { it.copyTo(out) } }
+                                values.clear()
+                                values.put("is_pending",0)
+                                check(contentResolver.update(uri,values,null,null)==1)
+                            } catch(e:Exception) { contentResolver.delete(uri,null,null); throw e }
+                            runOnUiThread { result.success(true) }
+                        } catch(_:Exception) { runOnUiThread { result.error("media","Save failed",null) } }
+                    }.start()
+                    return@setMethodCallHandler
+                }
                 val intent = when (call.method) {
                     "settings" -> Intent(Settings.ACTION_SETTINGS)
                     "permissions" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))

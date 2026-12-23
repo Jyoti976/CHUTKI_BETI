@@ -1,3 +1,9 @@
+// Keep legacy plugin build scripts on the same Android and Kotlin tooling.
+subprojects {
+    buildscript.configurations.matching { it.name == "classpath" }.all {
+        resolutionStrategy.force("com.android.tools.build:gradle:8.7.3", "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0")
+    }
+}
 allprojects {
     repositories {
         google()
