@@ -8,7 +8,7 @@ This is development code. Read [the implementation and test report](REPORT.md) b
 
 For the private build place the supplied image at assets/chutki.jpg on the build machine. This file is ignored by Git. The APK will contain its image bytes. The public source falls back to a letter. Linux test runners require the SQLite shared library (libsqlite3-dev).
 
-Use Flutter 3.32.8 (Dart 3.8), Android command-line tools, Android 35, NDK 27.0.12077973, Java 17, Python 3 and Node 24. Review and accept Android terms for your own environment. Flutter regenerates the standard ignored Gradle launchers on build.
+Use Flutter 3.32.8 (Dart 3.8), Android command-line tools, Android SDK platforms and build tools 34 and 35, NDK 27.0.12077973, Java 17, Python 3 and Node 24. Review and accept Android terms for your own environment. Flutter regenerates the standard ignored Gradle launchers on build.
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -24,7 +24,7 @@ Use a disposable emulator for debug builds. Never use a debug build for the owne
 ## Try the interface
 
 - Tap the microphone for a single utterance or type **help**. Select the speech language under Settings. Android speech services and language packs determine availability, offline recognition and audio processing.
-- In demo mode try **maps Delhi**, **music Lata**, **reminder Dentist**, **sms Hello**, **whatsapp Hello**, **email Hello**. Exit demo mode to review the proposed handoff. The recipient, final send, calendar save, notification and navigation are controlled by the receiving app. No notification is guaranteed by this handoff.
+- In demo mode try **maps Delhi**, **navigate Delhi**, **research Spotify**, **music Lata**, **reminder Dentist**, **sms Hello**, **whatsapp Hello**, **email Hello**. Exit demo mode to review the proposed handoff. Only selected Google, Android, Samsung and Outlook packages can receive contact, calendar, dialer or private draft intents. Navigation may start after confirmation. The receiving app controls sending and calendar save. No notification is guaranteed by this handoff.
 - Say **Chutki, sleep** while listening, or use Stop. During speech output use the stop button. OS actions already handed off cannot be recalled. Attachments display local selection only.
 - On supported phones say **open camera**, confirm, authenticate and grant permission. The visible camera has its own mic. Say **take photo**, **start video recording** or **stop video recording** separately. Video is silent. Stop recording saves to the gallery. Closing or backgrounding ends the session. Use only test subjects with consent.
 - Tap the book icon and authenticate with enrolled device biometrics. Try **आज मैंने रमेश को 500 रुपये दिए** or **Today I gave Ramesh 500 rupees** to review a personal entry. **Records for Ramesh** filters the personal ledger. Choose Business for separate cash and due entries. The displayed cash change excludes due entries. Filter using names or ISO dates. Tap an entry to correct it or use the bin and temporary Undo.

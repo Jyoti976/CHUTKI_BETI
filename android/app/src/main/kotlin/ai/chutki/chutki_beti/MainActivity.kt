@@ -65,6 +65,8 @@ class MainActivity : FlutterFragmentActivity() {
                         putExtra(CalendarContract.Events.TITLE,arg)
                         putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,call.argument<Long>("when")!!)
                     }
+                    "research" -> Intent(Intent.ACTION_VIEW,Uri.parse("market://search?q="+Uri.encode(arg)+"&c=apps")).setPackage("com.android.vending")
+                    "navigate" -> Intent(Intent.ACTION_VIEW,Uri.parse("google.navigation:q="+Uri.encode(arg))).setPackage("com.google.android.apps.maps")
                     "maps" -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="+Uri.encode(arg))).setPackage("com.google.android.apps.maps")
                     "music" -> Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:"+Uri.encode(arg))).setPackage("com.spotify.music")
                     "facebook","instagram" -> packageManager.getLaunchIntentForPackage(
@@ -79,6 +81,21 @@ class MainActivity : FlutterFragmentActivity() {
                         Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                     }
                     else -> throw IllegalArgumentException()
+                }
+                // Never pass a private draft to an arbitrary URI handler.
+                val approved = when(call.method) {
+                    "contacts" -> listOf("com.google.android.contacts","com.android.contacts","com.samsung.android.app.contacts")
+                    "calendar","reminder" -> listOf("com.google.android.calendar","com.android.calendar","com.samsung.android.calendar")
+                    "dial" -> listOf("com.google.android.dialer","com.android.dialer","com.samsung.android.dialer")
+                    "sms" -> listOf("com.google.android.apps.messaging","com.android.mms","com.samsung.android.messaging")
+                    "email" -> listOf("com.google.android.gm","com.microsoft.office.outlook","com.samsung.android.email.provider")
+                    else -> emptyList()
+                }
+                if(approved.isNotEmpty()){
+                    val selected=approved.firstOrNull { pkg ->
+                        Intent(intent).setPackage(pkg).resolveActivity(packageManager)!=null
+                    } ?: throw IllegalStateException()
+                    intent.setPackage(selected)
                 }
                 if (call.method=="files" || call.method=="save") {
                     check(pending==null)

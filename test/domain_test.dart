@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('draft punctuation and localized commands', () {
+    expect(parse("navigate Delhi", "Mira"), ("navigate", "Delhi"));
+    expect(parse("research Spotify", "Mira"), ("research", "Spotify"));
     expect(parse('Chutki, SMS Hello!', 'Mira'), ('sms', 'Hello!'));
     for (final s in [
       'मैप खोलो',

@@ -9,6 +9,8 @@ const languages = {
 const premium = bool.fromEnvironment('PREMIUM_TRIAL');
 const actions = {
   'home': 'Home',
+  'navigate': 'Start navigation in Google Maps',
+  'research': 'Review publisher, ratings and data safety on Google Play',
   'contacts': 'Contacts',
   'dial': 'Dial number',
   'calendar': 'Calendar',
@@ -91,6 +93,8 @@ bool isStop(String s) => const {
   if (exact.containsKey(s)) return (exact[s]!, '');
   if (actions.containsKey(s)) return (s, '');
   const args = {
+    'navigate': 'navigate',
+    'research': 'research',
     'google maps': 'maps',
     'maps': 'maps',
     'music': 'music',
