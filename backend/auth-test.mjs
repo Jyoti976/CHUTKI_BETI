@@ -43,3 +43,26 @@ const {readFileSync}=await import('node:fs');
 const template=readFileSync(new URL('./email-otp.html',import.meta.url),'utf8');
 assert.equal(template.split('{{ .Token }}').length,2);
 assert.doesNotMatch(template,/ConfirmationURL|href=|src=/);
+
+// Owner-only SMS trial with a simulated provider. No real SMS or test bypass.
+const smsAuth=createAuth({...env,AUTH_CONTACTS:phone,AUTH_SMS:'yes'},async()=>true);
+let sent=0;
+global.fetch=async(url,options)=>{
+ const body=JSON.parse(options.body);
+ if(url.endsWith('/otp')){
+   assert.deepEqual(body,{phone,create_user:true});
+   sent++;
+   return Response.json({});
+ }
+ assert.equal(body.type,'sms');
+ assert.equal(body.phone,phone);
+ if(body.token!=='123456')return Response.json({},{status:403});
+ return Response.json({user:{phone:phone.slice(1),phone_confirmed_at:'2026-01-01'},access_token:'mock',refresh_token:'mock-refresh',expires_in:3600});
+};
+await request('send',{contact:'+919000000001'},smsAuth);
+assert.equal(sent,0);
+assert.equal((await request('send',{contact:phone},smsAuth)).status,200);
+assert.equal(sent,1);
+assert.equal((await request('verify',{contact:phone,code:'000000'},smsAuth)).status,401);
+assert.equal((await request('verify',{contact:phone,code:'123456'},smsAuth)).result.access,'mock');
+console.log('Owner-only simulated SMS checks passed');
