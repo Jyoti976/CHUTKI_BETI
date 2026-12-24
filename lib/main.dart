@@ -1,3 +1,4 @@
+import 'login.dart';
 import 'voice.dart';
 import 'capture.dart';
 import 'dart:convert';
@@ -498,9 +499,21 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           speak: false,
         );
       }
-      final token = await secure.read(key: 'token');
+      String? token;
+      try {
+        token = await const OnlineLogin(server).token();
+      } catch (e) {
+        if (mounted && id == epoch) {
+          notice(
+            e == 401
+                ? 'Settings में दोबारा लॉगिन करें।'
+                : 'नेटवर्क जाँचकर फिर कोशिश करें।',
+          );
+        }
+        return;
+      }
       if (token == null || token.isEmpty) {
-        notice('Enter your trial access token in Privacy Center.');
+        notice('Settings में ईमेल या मोबाइल से लॉगिन करें।');
         return;
       }
       if (id != epoch ||
@@ -835,7 +848,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                         }
                       },
               ),
-              if (server.isNotEmpty) const TrialAccess(),
+              if (server.isNotEmpty) const LoginPanel(OnlineLogin(server)),
               TextButton(
                 onPressed: () async {
                   setState(() {
@@ -1070,111 +1083,5 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         ),
       ),
     ),
-  );
-}
-
-class TrialAccess extends StatefulWidget {
-  const TrialAccess({super.key});
-  @override
-  State<TrialAccess> createState() => _TrialAccessState();
-}
-
-class _TrialAccessState extends State<TrialAccess> {
-  final field = TextEditingController();
-  bool saved = false, editing = false, working = true;
-  String? error;
-  @override
-  void initState() {
-    super.initState();
-    readToken();
-  }
-
-  @override
-  void dispose() {
-    field.dispose();
-    super.dispose();
-  }
-
-  Future<void> readToken() async {
-    try {
-      saved = (await secure.read(key: 'token'))?.isNotEmpty ?? false;
-      editing = !saved;
-    } catch (_) {
-      error = 'Unable to read secure storage.';
-    }
-    if (mounted) setState(() => working = false);
-  }
-
-  Future<void> change({bool remove = false}) async {
-    if (working) return;
-    final value = field.text.trim();
-    if (!remove && !RegExp(r'^[a-f0-9]{64}$').hasMatch(value)) {
-      setState(() => error = 'Check the 64-character trial token.');
-      return;
-    }
-    setState(() => working = true);
-    try {
-      if (remove) {
-        await secure.delete(key: 'token');
-      } else {
-        await secure.write(key: 'token', value: value);
-      }
-      if (!mounted) return;
-      field.clear();
-      saved = !remove;
-      editing = remove;
-      error = null;
-    } catch (_) {
-      error = 'Unable to update secure storage.';
-    }
-    if (mounted) setState(() => working = false);
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (working)
-        const LinearProgressIndicator()
-      else if (editing) ...[
-        TextField(
-          controller: field,
-          obscureText: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          decoration: const InputDecoration(labelText: 'Trial access token'),
-          onSubmitted: (_) => change(),
-        ),
-        FilledButton(
-          onPressed: () => change(),
-          child: const Text('Save token'),
-        ),
-      ] else if (saved)
-        TextButton(
-          onPressed: () async {
-            final disconnect = await showDialog<bool>(
-              context: context,
-              builder: (d) => AlertDialog(
-                title: const Text('ऑनलाइन AI डिस्कनेक्ट करें?'),
-                content: const Text(
-                  'इस फ़ोन से सेव किया हुआ टोकन हट जाएगा। दोबारा जोड़ने के लिए टोकन फिर देना होगा।',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(d, false),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(d, true),
-                    child: const Text('Disconnect'),
-                  ),
-                ],
-              ),
-            );
-            if (mounted && disconnect == true) await change(remove: true);
-          },
-          child: const Text('Disconnect online AI'),
-        ),
-      if (error != null) Text(error!),
-    ],
   );
 }

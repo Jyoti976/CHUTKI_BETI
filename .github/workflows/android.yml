@@ -26,6 +26,7 @@ jobs:
         with:
           node-version: 24
       - run: node backend/test.mjs
+      - run: node backend/auth-test.mjs
       - run: python3 test/migration.py
       - uses: actions/setup-java@v4
         with:

@@ -1,3 +1,4 @@
+import 'package:chutki_beti/login.dart';
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:chutki_beti/voice.dart";
 import "package:flutter/services.dart";
@@ -13,12 +14,16 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     Future<void> open() async {
       await t.pumpWidget(
-        const MaterialApp(home: Scaffold(body: TrialAccess())),
+        const MaterialApp(
+          home: Scaffold(body: LoginPanel(OnlineLogin(server))),
+        ),
       );
       await t.pumpAndSettle();
     }
 
     await open();
+    await t.tap(find.text('Existing trial access'));
+    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'bad');
     await t.tap(find.text('Save token'));
     await t.pumpAndSettle();

@@ -1,3 +1,4 @@
+import {createAuth} from './auth.mjs';
 import {limit,indiaTime} from './budget.mjs';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
@@ -27,15 +28,18 @@ return function reserve(period,max,amount=1){
 }
 }
 const reserve=await connect();
+const auth=createAuth(process.env,reserve);
 export const server=http.createServer(async(req,res)=>{
  const send=(status,answer='')=>{
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
  res.end(JSON.stringify({answer}));
  };
  if(req.method==="GET"&&req.url==="/health"){res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify({service:"chutki-beti",chat:true}));return;}
+ if(req.method==='POST'&&req.url.startsWith('/auth/'))return auth.handle(req,res);
  if(req.method!=='POST'||req.url!=='/chat')return send(404);
  const token=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
- if(!token||!timingSafeEqual(createHash('sha256').update(token).digest(),Buffer.from(TOKEN_HASH,'hex')))return send(401);
+ const legacy=token && timingSafeEqual(createHash('sha256').update(token).digest(),Buffer.from(TOKEN_HASH,'hex'));
+ if(!legacy && !await auth.authorized(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]))return send(401);
  let body='';
  try{
  req.setEncoding('utf8');

@@ -78,3 +78,14 @@ The free Render service at https://chutki-beti-976.onrender.com/health returns c
 For the free trial, use DATABASE_URL from the Singapore database's **Internal Database URL** in the web service environment, replacing the local-only DB_PATH requirement. Never send it in chat or put it in Git. Set DURABLE_BUDGET=yes. The connection uses the private network. No public database access is required. Missing configuration keeps chat offline, and reservation failures stop requests before OpenAI. The ledger stores only time buckets and counts, with each charge reserved by an atomic conditional upsert. Set a reminder to migrate before the free database expires. Avoid switching to a blank database during an active budget day.
 
 Run node backend/test.mjs without any production secrets. In an isolated test environment with a fresh PostgreSQL database named postgres on 127.0.0.1:54832 and user budget, run node backend/ledger-test.mjs, restart that database and repeat with --restart. Never run tests against the live database.
+
+### Optional one-time login for online AI
+
+The internal trial limits admission to invited addresses and numbers. Local records stay on the device and are not separated by online login. Existing encrypted trial access continues until disconnected. The OTP service is off without configuration.
+
+1. Use a dedicated approved Supabase Auth project. Configure email OTP templates for first registration and returning users with `{{ .Token }}` and a verified email delivery provider. Set short expiry, resend cooldown and provider limits. Use the same code length for both flows (6–10 digits).
+2. Set private backend environment variables `AUTH_URL` (https://PROJECTREF.supabase.co), `AUTH_PUBLISHABLE_KEY` (sb_publishable_ prefix), and `AUTH_CONTACTS` (comma-separated email addresses or E.164 numbers with +). Keep the existing trial and budget configuration. Do not supply a service-role key. Deploy the backend before testing a new APK.
+3. Leave `AUTH_SMS` unset until pricing is approved, a compatible SMS provider is connected to Supabase, destination and sender requirements are met, and provider spending limits are set. Set it to `yes` to enable phone OTP. OpenAI spending limits do not cover messages. The backend caps sends at 20 per UTC day across invitees. Configure provider controls too.
+4. In Settings use Send OTP and Verify OTP. The provider handles code expiry and single use. The app saves the session in encrypted storage and renews it when necessary. Disconnect clears local access and requests server logout. If renewal fails, disconnect and log in again. A previously issued access token can remain valid until expiry. Remove a contact from the server allowlist to revoke its entitlement.
+
+Run `node backend/auth-test.mjs` for mocked provider checks. Before distribution, verify real delivery, rejection of invalid and reused codes, restart, renewal, and logout on an Android device.

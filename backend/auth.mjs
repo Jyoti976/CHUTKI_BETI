@@ -1,0 +1,71 @@
+// Optional, invite-only OTP sign-in. Never log identifiers, codes or sessions.
+export function createAuth(env, reserve) {
+ const {AUTH_URL:url,AUTH_PUBLISHABLE_KEY:key}=env;
+ const allowed=new Set((env.AUTH_CONTACTS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean));
+ const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url||'') && key?.startsWith('sb_publishable_') && allowed.size>0;
+ const mobile=env.AUTH_SMS==='yes';
+ const approved=user=>Boolean(user && (
+   (user.email_confirmed_at && allowed.has(user.email?.toLowerCase())) ||
+   (mobile && user.phone_confirmed_at && allowed.has('+'+user.phone?.replace(/^\+/,'')))));
+ async function call(path,body,token){
+   const headers={apikey:key,'Content-Type':'application/json'};
+   if(token)headers.Authorization='Bearer '+token;
+   const response=await fetch(url+'/auth/v1/'+path,{method:body?'POST':'GET',headers,
+     body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(9000),redirect:'error'});
+   if(!response.ok)throw response.status;
+   return response.status===204?{}:response.json();
+ }
+ return {
+   async authorized(token){
+     if(!enabled || !token || token.length>4096 || !/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(token))return false;
+     try{
+       if(!await reserve('identity:'+Math.floor(Date.now()/60000),40))return false;
+       return approved(await call('user',null,token));
+     }catch{return false;}
+   },
+   async handle(req,res){
+     const reply=(status,data={})=>{
+       res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
+       res.end(JSON.stringify(data));
+     };
+     if(!enabled)return reply(503);
+     const op=req.url.slice(6);
+     if(!['send','verify','refresh','logout'].includes(op))return reply(404);
+     try{
+       let raw='';
+       req.setEncoding('utf8');
+       for await(const part of req){raw+=part;if(raw.length>8192)return reply(413);}
+       const {contact,code,refresh,access}=JSON.parse(raw);
+       const now=Date.now();
+       if(!await reserve('auth:'+op+':'+Math.floor(now/60000),op==='send'?4:15))return reply(429);
+       if(op==='logout'){
+         if(typeof access!=='string'||!access)return reply(400);
+         await call('logout?scope=local',{},access);
+         return reply(200);
+       }
+       let result;
+       if(op==='refresh'){
+         if(typeof refresh!=='string'||!refresh)return reply(400);
+         result=await call('token?grant_type=refresh_token',{refresh_token:refresh});
+       }else{
+         if(typeof contact!=='string'||contact.length>254)return reply(400);
+         const id=contact.trim().toLowerCase();
+         const phone=/^\+[1-9]\d{7,14}$/.test(id);
+         if(phone&&!mobile)return reply(501);
+         if(!phone&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(id))return reply(400);
+         if(!allowed.has(id))return reply(op==='send'?200:401);
+         const target=phone?{phone:id}:{email:id};
+         if(op==='send'){
+           if(!await reserve('otp:'+Math.floor(now/86400000),20))return reply(429);
+           await call('otp',{...target,create_user:true});
+           return reply(200);
+         }
+         if(typeof code!=='string'||!/^\d{6,10}$/.test(code))return reply(400);
+         result=await call('verify',{...target,type:phone?'sms':'email',token:code});
+       }
+       if(!approved(result.user)||!result.access_token||!result.refresh_token||!Number.isFinite(result.expires_in))return reply(401);
+       return reply(200,{access:result.access_token,refresh:result.refresh_token,ttl:result.expires_in});
+     }catch(e){return reply(e===429?429:e instanceof SyntaxError?400:e>=400&&e<500?401:503);}
+   }
+ };
+}
