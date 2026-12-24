@@ -31,7 +31,11 @@ void main() {
     await open();
     expect(find.byType(TextField), findsNothing);
     expect(await secure.read(key: 'token'), token);
-    await t.tap(find.text('Remove token'));
+    expect(find.textContaining('token'), findsNothing);
+    await t.tap(find.text('Disconnect online AI'));
+    await t.pumpAndSettle();
+    expect(await secure.read(key: 'token'), token);
+    await t.tap(find.text('Disconnect'));
     await t.pumpAndSettle();
     expect(await secure.read(key: 'token'), isNull);
   });
@@ -102,6 +106,7 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: VoiceScreen()));
     await t.pumpAndSettle();
     expect(find.text('Registered • 3/3'), findsOneWidget);
+    expect(find.textContaining('https://'), findsNothing);
     expect(find.text('Check'), findsOneWidget);
     await t.tap(find.text('Delete'));
     await t.pumpAndSettle();

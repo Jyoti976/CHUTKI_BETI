@@ -524,7 +524,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         if (id == epoch) {
           notice(
             response.statusCode == 401
-                ? 'Token rejected. Update it in Privacy Center.'
+                ? 'Access rejected. Disconnect online AI in Settings and reconnect.'
                 : 'Chat unavailable (HTTP ${response.statusCode}).',
           );
         }
@@ -847,6 +847,26 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
+              TextButton(
+                onPressed: () => showDialog<void>(
+                  context: c,
+                  builder: (d) => AlertDialog(
+                    title: const Text('Model license'),
+                    content: const SingleChildScrollView(
+                      child: Text(
+                        'Speaker model by WeSpeaker • VoxCeleb ResNet34 LM, CC BY 4.0. Metadata added for sherpa-onnx.\nhttps://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM\nhttps://creativecommons.org/licenses/by/4.0/',
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(d),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ),
+                child: const Text('Model license'),
+              ),
               const Center(child: Text('Chutki Beti  ·  0.1.1+2')),
             ],
           );
@@ -1128,32 +1148,32 @@ class _TrialAccessState extends State<TrialAccess> {
           onPressed: () => change(),
           child: const Text('Save token'),
         ),
-        if (saved)
-          TextButton(
-            onPressed: () {
-              field.clear();
-              setState(() {
-                editing = false;
-                error = null;
-              });
-            },
-            child: const Text('Cancel'),
-          ),
-      ] else if (saved) ...[
-        const Text('Trial token saved • टोकन सेव है'),
-        Wrap(
-          children: [
-            TextButton(
-              onPressed: () => setState(() => editing = true),
-              child: const Text('Change token'),
-            ),
-            TextButton(
-              onPressed: () => change(remove: true),
-              child: const Text('Remove token'),
-            ),
-          ],
+      ] else if (saved)
+        TextButton(
+          onPressed: () async {
+            final disconnect = await showDialog<bool>(
+              context: context,
+              builder: (d) => AlertDialog(
+                title: const Text('ऑनलाइन AI डिस्कनेक्ट करें?'),
+                content: const Text(
+                  'इस फ़ोन से सेव किया हुआ टोकन हट जाएगा। दोबारा जोड़ने के लिए टोकन फिर देना होगा।',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(d, false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(d, true),
+                    child: const Text('Disconnect'),
+                  ),
+                ],
+              ),
+            );
+            if (mounted && disconnect == true) await change(remove: true);
+          },
+          child: const Text('Disconnect online AI'),
         ),
-      ],
       if (error != null) Text(error!),
     ],
   );

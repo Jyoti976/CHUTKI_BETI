@@ -310,10 +310,6 @@ class _VoiceScreenState extends State<VoiceScreen> {
         const Text(
           'ऑडियो रिकॉर्डिंग सेव नहीं होती। यह प्रयोगात्मक तुलना है। रिकॉर्ड की गई या कृत्रिम आवाज़ से गलत परिणाम आ सकता है। इससे फ़ोन अनलॉक नहीं होता।',
         ),
-        const SizedBox(height: 24),
-        const Text(
-          'Speaker model by WeSpeaker • VoxCeleb ResNet34 LM, CC BY 4.0. Metadata added for sherpa-onnx.\nhttps://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM\nhttps://creativecommons.org/licenses/by/4.0/',
-        ),
       ],
     ),
   );
