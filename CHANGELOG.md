@@ -3,7 +3,7 @@
 | Version | State | Scope |
 |---|---|---|
 | 0.1.0+1 | In development | First Chutki Beti internal trial. No signed release published. |
-| 0.1.1+2 | Planned | Fix verified owner reports |
+| 0.1.1+2 | In development | Optional Android 12+ offline wake sessions, voice profile feedback, first-run mic setup, independent wallpaper and trial token controls. Device tests pending. |
 | 0.2.0+3 | Requires approval | Approved improvements only |
 | 1.0.0 | Future | Stable after field testing. Assign a higher unused build code. |
 

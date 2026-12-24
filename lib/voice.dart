@@ -60,7 +60,55 @@ class VoiceScreen extends StatefulWidget {
 }
 
 class _VoiceScreenState extends State<VoiceScreen> {
-  String status = 'No samples captured.';
+  String status = 'प्रोफ़ाइल देख रहे हैं…';
+  bool registered = false, loading = true, listening = false;
+  @override
+  void initState() {
+    super.initState();
+    loadProfile();
+  }
+
+  Future<void> loadProfile() async {
+    try {
+      final value = await secure.read(key: key);
+      registered = value != null;
+      status = registered
+          ? 'प्रोफ़ाइल सेव है। Check दबाकर नया वाक्य बोलें।'
+          : 'Register दबाएँ और हर बार अलग वाक्य बोलें।';
+    } catch (_) {
+      status = 'प्रोफ़ाइल पढ़ नहीं पाए। फिर कोशिश करें।';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> cancelCapture() async {
+    try {
+      await voiceChannel.invokeMethod('cancelVoice');
+    } on PlatformException catch (_) {
+    } on MissingPluginException catch (_) {}
+  }
+
+  Future<void> confirmDelete() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('आवाज़ की प्रोफ़ाइल हटाएँ?'),
+        content: const Text('सभी नमूने हट जाएँगे। दोबारा Register करना होगा।'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true && mounted) await action('Delete');
+  }
+
   bool busy = false;
   int epoch = 0;
   static const key = 'owner.speaker.v1';
@@ -68,7 +116,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   @override
   void dispose() {
     epoch++;
-    voiceChannel.invokeMethod('cancelVoice');
+    cancelCapture();
     pending.clear();
     super.dispose();
   }
@@ -76,22 +124,32 @@ class _VoiceScreenState extends State<VoiceScreen> {
   Future<void> action(String op) async {
     if (busy) return;
     final id = ++epoch;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      status = 'फ़ोन पर पहचान की पुष्टि करें।';
+    });
     try {
       final authorized = await LocalAuthentication().authenticate(
         localizedReason: 'Authorize voice profile access',
         options: const AuthenticationOptions(biometricOnly: true),
       );
-      if (!mounted || id != epoch || !authorized) return;
+      if (!mounted || id != epoch) return;
+      if (!authorized) {
+        status = 'पहचान की पुष्टि नहीं हुई।';
+        return;
+      }
       if (op == 'Delete') {
-        pending.clear();
         await secure.delete(key: key);
-        status = 'Voice profile deleted.';
+        pending.clear();
+        registered = false;
+        status = 'प्रोफ़ाइल और नमूने हटा दिए गए हैं।';
         return;
       }
       final stored = await secure.read(key: key);
+      if (!mounted || id != epoch) return;
+      registered = stored != null;
       if (op == 'Check' && stored == null) {
-        status = 'Register three samples first.';
+        status = 'पहले तीन नमूने पूरे करें।';
         return;
       }
       if (op == 'Register' && stored != null) {
@@ -104,7 +162,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         builder: (c) => AlertDialog(
           title: Text('$op voice'),
           content: const Text(
-            'Allow four seconds of microphone use now? Speak a different sentence. No recording is saved. Registration stores an encrypted voice template and sample fingerprints on this device.',
+            'माइक 4 सेकंड के लिए चालू करें? अलग वाक्य बोलें। ऑडियो सेव नहीं होगा। आवाज़ की पहचान का डेटा इसी फ़ोन पर एन्क्रिप्ट करके रखा जाएगा।',
           ),
           actions: [
             TextButton(
@@ -122,40 +180,62 @@ class _VoiceScreenState extends State<VoiceScreen> {
           !mounted ||
           id != epoch ||
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        if (id == epoch) status = 'रद्द किया गया।';
         return;
       }
-      setState(() => status = 'Listening for 4 seconds… Speak now.');
+      setState(() {
+        listening = true;
+        status = 'माइक चालू • 4 सेकंड तक बोलें…';
+      });
       final sample = await voiceChannel
           .invokeMapMethod<String, dynamic>('sampleVoice')
           .timeout(const Duration(seconds: 16));
-      if (!mounted || id != epoch || sample == null) return;
+      if (!mounted || id != epoch) return;
+      listening = false;
+      if (sample == null) {
+        status = 'नमूना नहीं मिला। फिर बोलें।';
+        return;
+      }
       if (op == 'Check') {
         status = voiceMatches(jsonDecode(stored!), sample)
-            ? 'Similar voice. Identity is not proven.'
-            : 'No match or duplicate recording.';
+            ? 'आवाज़ मिलती है। इससे पहचान साबित नहीं होती।'
+            : 'आवाज़ नहीं मिली या नमूना दोहराया गया।';
       } else {
         if (pending.isNotEmpty && !voiceMatches(pending, sample)) {
-          status = 'Inconsistent or duplicate sample. Try again.';
+          status = 'नमूना अलग है या दोहराया गया। फिर कोशिश करें।';
           return;
         }
         pending.add(sample);
         if (pending.length == 3) {
           await secure.write(key: key, value: jsonEncode(pending));
           pending.clear();
-          status = 'Registered on this device.';
+          registered = true;
+          status = 'तीनों नमूने पूरे हुए। प्रोफ़ाइल सेव है।';
         } else {
           status =
-              'Sample ${pending.length} of 3 saved in memory. Tap Register again.';
+              'नमूना ${pending.length}/3 मिला। इसी स्क्रीन पर फिर Register दबाएँ।';
         }
       }
-    } catch (_) {
-      pending.clear();
-      status =
-          'Unable to finish. Check microphone permission, biometrics and sound quality.';
+    } catch (e) {
+      if (id == epoch) {
+        if (pending.length == 3) pending.removeLast();
+        status = switch (e) {
+          PlatformException(code: 'permission') =>
+            'Android Settings में माइक की अनुमति दें।',
+          PlatformException(code: 'sample') =>
+            'आवाज़ साफ़ नहीं मिली। शांत जगह पर फिर बोलें।',
+          _ => 'काम पूरा नहीं हुआ। माइक, बायोमेट्रिक और स्टोरेज जाँचें।',
+        };
+      }
     } finally {
       if (mounted && id == epoch) {
-        await voiceChannel.invokeMethod('cancelVoice');
-        if (mounted) setState(() => busy = false);
+        await cancelCapture();
+        if (mounted && id == epoch) {
+          setState(() {
+            busy = false;
+            listening = false;
+          });
+        }
       }
     }
   }
@@ -167,32 +247,69 @@ class _VoiceScreenState extends State<VoiceScreen> {
       padding: const EdgeInsets.all(24),
       children: [
         const Text(
-          'Experimental • Local only',
+          'Voice profile • केवल इस फ़ोन पर',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        const Text(
-          'Register three short samples, then check a new sentence. Playback or a synthetic voice may fool this comparison. It never unlocks your device or authorizes an action.',
+        const SizedBox(height: 12),
+        if (!loading) ...[
+          Text(registered ? 'Registered • 3/3' : 'नमूने ${pending.length}/3'),
+          LinearProgressIndicator(value: registered ? 1 : pending.length / 3),
+        ],
+        Card(
+          child: ListTile(
+            leading: Icon(
+              listening
+                  ? Icons.mic
+                  : registered
+                  ? Icons.verified_user_outlined
+                  : Icons.info_outline,
+            ),
+            title: Semantics(liveRegion: true, child: Text(status)),
+          ),
         ),
-        const SizedBox(height: 24),
-        Text(status),
-        const SizedBox(height: 16),
-        if (busy)
+        if (listening) const LinearProgressIndicator(),
+        if (!registered)
+          const Text(
+            'तीनों नमूने इसी स्क्रीन पर पूरे करें। बीच में वापस जाने पर अधूरे नमूने हट जाते हैं।',
+          ),
+        const SizedBox(height: 12),
+        if (loading)
+          const LinearProgressIndicator()
+        else if (busy)
           FilledButton(
             onPressed: () async {
               epoch++;
-              await voiceChannel.invokeMethod('cancelVoice');
+              await cancelCapture();
               if (mounted) {
                 setState(() {
                   busy = false;
-                  status = 'Stopped';
+                  listening = false;
+                  status = 'रोक दिया गया।';
                 });
               }
             },
             child: const Text('Stop'),
           )
-        else
-          for (final op in ['Register', 'Check', 'Delete'])
-            OutlinedButton(onPressed: () => action(op), child: Text(op)),
+        else ...[
+          if (!registered)
+            FilledButton(
+              onPressed: () => action('Register'),
+              child: const Text('Register'),
+            ),
+          if (registered)
+            FilledButton(
+              onPressed: () => action('Check'),
+              child: const Text('Check'),
+            ),
+          if (registered || pending.isNotEmpty)
+            OutlinedButton(
+              onPressed: confirmDelete,
+              child: const Text('Delete'),
+            ),
+        ],
+        const Text(
+          'ऑडियो रिकॉर्डिंग सेव नहीं होती। यह प्रयोगात्मक तुलना है। रिकॉर्ड की गई या कृत्रिम आवाज़ से गलत परिणाम आ सकता है। इससे फ़ोन अनलॉक नहीं होता।',
+        ),
         const SizedBox(height: 24),
         const Text(
           'Speaker model by WeSpeaker • VoxCeleb ResNet34 LM, CC BY 4.0. Metadata added for sherpa-onnx.\nhttps://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM\nhttps://creativecommons.org/licenses/by/4.0/',

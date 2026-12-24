@@ -51,6 +51,20 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     restore();
     loadDefault();
+    loadWallpaper();
+    WidgetsBinding.instance.addPostFrameCallback((_) => setupMic());
+  }
+
+  Uint8List? wallpaper;
+  Future<void> loadWallpaper() async {
+    try {
+      final data = await secure.read(key: 'wallpaper');
+      if (data != null && mounted) {
+        setState(() => wallpaper = base64Decode(data));
+      }
+    } catch (_) {
+      if (mounted) notice('Background unavailable');
+    }
   }
 
   Uint8List? supplied;
@@ -121,6 +135,33 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) stop();
+    if (state == AppLifecycleState.resumed) reviewWakeCommand();
+  }
+
+  Future<void> reviewWakeCommand() async {
+    try {
+      final command = await bridge.invokeMethod<String>('takeCommand');
+      if (!mounted ||
+          command == null ||
+          command.isEmpty ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      if (nav.currentState!.canPop() || input.text.isNotEmpty) {
+        notice('आदेश दोबारा जाँचें • $command');
+        return;
+      }
+      if (parse(command, name) != null ||
+          ledgerDraft(normalize(command, name)) != null ||
+          isStop(normalize(command, name))) {
+        await submit(command, spoken: true);
+      } else {
+        input.text = command;
+        notice('आदेश जाँचकर भेजें।');
+      }
+    } catch (_) {
+      if (mounted) notice('Unable to review the voice command.');
+    }
   }
 
   @override
@@ -172,6 +213,58 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   }
 
   bool wake = false;
+  Future<bool> initializeSpeech() => speech.initialize(
+    options: [SpeechToText.androidNoBluetooth],
+    onError: (e) {
+      if (mounted && phase == 'Listening') {
+        stop();
+        notice('Check microphone permission and speech services.');
+      }
+    },
+    onStatus: (s) {
+      if (s == 'done' && mounted && phase == 'Listening') {
+        setState(() => phase = 'Sleeping');
+      }
+    },
+  );
+
+  Future<void> setupMic() async {
+    try {
+      if (!mounted || await secure.read(key: 'micSetup') != null) return;
+      final allowed = await speech.hasPermission;
+      if (!mounted) return;
+      if (!allowed &&
+          ModalRoute.of(page)?.isCurrent != false &&
+          !nav.currentState!.canPop()) {
+        final enable = await showDialog<bool>(
+          context: page,
+          builder: (c) => AlertDialog(
+            title: const Text('माइक सेटअप / Microphone'),
+            content: const Text(
+              'आवाज़ से कमांड देने के लिए “ऐप इस्तेमाल करते समय” चुनें। माइक अभी चालू नहीं होगा। आप बाद में भी अनुमति दे सकते हैं।',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('बाद में'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('अनुमति दें'),
+              ),
+            ],
+          ),
+        );
+        if (enable == true && mounted && !await initializeSpeech() && mounted) {
+          notice('Check microphone permission and speech services.');
+        }
+      }
+      await secure.write(key: 'micSetup', value: 'done');
+    } catch (_) {
+      // Manual mic setup remains available if startup checks fail.
+    }
+  }
+
   Future<void> mic([
     ValueChanged<String>? camera,
     bool wakeOnly = false,
@@ -184,19 +277,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     await stop();
     if (id != epoch || !mounted) return;
     try {
-      final ready = await speech.initialize(
-        onError: (e) {
-          if (mounted && phase == 'Listening') {
-            stop();
-            notice('Check microphone permission and speech services.');
-          }
-        },
-        onStatus: (s) {
-          if (s == 'done' && mounted && phase == 'Listening') {
-            setState(() => phase = 'Sleeping');
-          }
-        },
-      );
+      final ready = await initializeSpeech();
       if (id != epoch) return;
       if (!ready) {
         notice('Allow Microphone in Android permissions and try again.');
@@ -274,7 +355,19 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     await stop();
     if (id != epoch || !mounted) return;
     final s = normalize(text, name);
-    if (text.isEmpty || isStop(s)) return;
+    if (isStop(s)) return;
+    if (const {
+      'माइक बंद करो',
+      'माइक्रोफोन बंद करो',
+      'stop microphone',
+      'turn off microphone',
+    }.contains(s)) {
+      try {
+        await bridge.invokeMethod('wakeOff');
+      } catch (_) {}
+      return;
+    }
+    if (text.isEmpty) return;
     final draft = ledgerDraft(s);
     if (draft != null) {
       if (demo) {
@@ -406,7 +499,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         );
       }
       final token = await secure.read(key: 'token');
-      if (token == null) {
+      if (token == null || token.isEmpty) {
         notice('Enter your trial access token in Privacy Center.');
         return;
       }
@@ -429,7 +522,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       );
       if (response.statusCode != 200) {
         if (id == epoch) {
-          notice('Chat unavailable (HTTP ${response.statusCode}).');
+          notice(
+            response.statusCode == 401
+                ? 'Token rejected. Update it in Privacy Center.'
+                : 'Chat unavailable (HTTP ${response.statusCode}).',
+          );
         }
         return;
       }
@@ -487,10 +584,22 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       } else {
         final photo = await ImagePicker().pickImage(
           source: ImageSource.gallery,
-          maxWidth: 640,
+          maxWidth: what == 'Background' ? 1080 : 640,
+          maxHeight: what == 'Background' ? 1920 : null,
+          imageQuality: what == 'Background' ? 82 : null,
         );
         if (photo == null) return;
-        if (what == 'Portrait') {
+        if (what == 'Background') {
+          if (await photo.length() > 2500000) {
+            notice('Please choose a smaller photo.');
+            return;
+          }
+          final bytes = await photo.readAsBytes();
+          final image = await decodeImageFromList(bytes);
+          image.dispose();
+          await secure.write(key: 'wallpaper', value: base64Encode(bytes));
+          if (mounted) setState(() => wallpaper = bytes);
+        } else if (what == 'Portrait') {
           final bytes = await photo.readAsBytes();
           await secure.write(key: 'portrait', value: base64Encode(bytes));
           if (mounted) setState(() => supplied = bytes);
@@ -509,6 +618,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
 
   Future<void> settings() async {
     await stop();
+    if (!mounted) return;
+    bool enabled = false;
+    try {
+      enabled = await bridge.invokeMethod<bool>('wakeStatus') ?? false;
+    } catch (_) {}
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: page,
@@ -559,7 +673,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
               SwitchListTile(
                 title: const Text('Demo mode'),
                 value: demo,
-                onChanged: (v) => update(() => demo = v),
+                onChanged: (v) async {
+                  if (v && enabled) {
+                    try {
+                      await bridge.invokeMethod('wakeOff');
+                      enabled = false;
+                    } catch (_) {
+                      return;
+                    }
+                  }
+                  if (c.mounted) update(() => demo = v);
+                },
               ),
               if (premium) ...[
                 TextFormField(
@@ -610,6 +734,43 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 'Speech may use your Android provider’s network. Chat history stays in memory. Files are never uploaded. Wake mode listens once for up to 25 seconds while visible. Android may send speech to its provider.',
               ),
               ListTile(
+                leading: const Icon(Icons.hearing),
+                title: Text(
+                  enabled
+                      ? 'Stop background wake word'
+                      : 'Background wake word • Trial',
+                ),
+                subtitle: const Text(
+                  'Android 12+ • ऑफलाइन भाषा और आवाज़ ज़रूरी हैं।',
+                ),
+                onTap: demo && !enabled
+                    ? null
+                    : () async {
+                        Navigator.pop(c);
+                        try {
+                          if (enabled) {
+                            await bridge.invokeMethod('wakeOff');
+                            return;
+                          }
+                          if (!await confirm(
+                            'दूसरे ऐप में रहते समय अनलॉक फ़ोन पर माइक बार-बार सुनेगा। नाम बोलकर आदेश दें। समय, तारीख और बैटरी का जवाब यहीं मिलेगा। दूसरे कामों के लिए उसी नोटिफिकेशन पर टैप करें। “सो जाओ” के बाद नाम सुनना जारी रहेगा। बैटरी अधिक लग सकती है। नोटिफिकेशन में Stop से बंद करें। ऑफलाइन भाषा या आवाज़ न मिलने पर सेवा बंद होगी।',
+                          )) {
+                            return;
+                          }
+                          if (!mounted) return;
+                          final info = await bridge.invokeMethod<String>(
+                            'wakeOn',
+                            {'text': lang, 'name': name},
+                          );
+                          if (mounted && info != null) notice(info);
+                        } catch (_) {
+                          if (mounted) {
+                            notice('Background microphone unavailable.');
+                          }
+                        }
+                      },
+              ),
+              ListTile(
                 title: const Text('Voice registration and check'),
                 onTap: demo
                     ? null
@@ -622,6 +783,36 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                         );
                       },
               ),
+              ListTile(
+                leading: const Icon(Icons.wallpaper),
+                title: const Text('Background photo'),
+                subtitle: Text(
+                  wallpaper == null
+                      ? 'बैकग्राउंड फोटो चुनें'
+                      : 'बैकग्राउंड फोटो बदलें',
+                ),
+                onTap: demo
+                    ? null
+                    : () {
+                        Navigator.pop(c);
+                        pick('Background');
+                      },
+              ),
+              if (wallpaper != null)
+                ListTile(
+                  title: const Text('Remove background photo'),
+                  onTap: demo
+                      ? null
+                      : () async {
+                          Navigator.pop(c);
+                          try {
+                            await secure.delete(key: 'wallpaper');
+                            if (mounted) setState(() => wallpaper = null);
+                          } catch (_) {
+                            if (mounted) notice('Could not remove background');
+                          }
+                        },
+                ),
               if (supplied == null)
                 ListTile(
                   title: const Text('Import default Chutki portrait once'),
@@ -644,21 +835,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                         }
                       },
               ),
-              if (server.isNotEmpty)
-                TextField(
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Trial access token · press Enter to save',
-                  ),
-                  onSubmitted: (v) async {
-                    if (RegExp(r'^[a-f0-9]{64}$').hasMatch(v)) {
-                      await secure.write(key: 'token', value: v);
-                      if (c.mounted) Navigator.pop(c);
-                    }
-                  },
-                ),
+              if (server.isNotEmpty) const TrialAccess(),
               TextButton(
                 onPressed: () async {
                   setState(() {
@@ -666,12 +843,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                     file = '';
                     input.clear();
                   });
-                  await secure.delete(key: 'token');
                   if (c.mounted) Navigator.pop(c);
                 },
-                child: const Text('Clear conversation and access token'),
+                child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.1.0+1')),
+              const Center(child: Text('Chutki Beti  ·  0.1.1+2')),
             ],
           );
         },
@@ -688,171 +864,297 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       colorSchemeSeed: palette[color],
       scaffoldBackgroundColor: const Color(0xfffffaf6),
     ),
-    home: Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(name, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            tooltip: 'Accounts',
-            onPressed: demo ? null : books,
-            icon: const Icon(Icons.menu_book_outlined),
-          ),
-          IconButton(
-            tooltip: 'Settings',
-            onPressed: settings,
-            icon: const Icon(Icons.tune),
-          ),
-        ],
+    home: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xfff8deea), Color(0xffffeedc), Color(0xffdedbee)],
+        ),
+        image: wallpaper == null
+            ? null
+            : DecorationImage(
+                image: MemoryImage(wallpaper!),
+                fit: BoxFit.cover,
+                colorFilter: const ColorFilter.mode(
+                  Color(0x99fff8f4),
+                  BlendMode.srcOver,
+                ),
+              ),
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (demo) const Text('DEMO  ·  No actions'),
-            Expanded(
-              child: messages.isEmpty
-                  ? Center(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: [
-                            CircleAvatar(
-                              radius: 66,
-                              backgroundColor: palette[color],
-                              foregroundImage: (avatar ?? supplied) == null
-                                  ? null
-                                  : MemoryImage((avatar ?? supplied)!),
-                              child: const Text(
-                                'च',
-                                style: TextStyle(
-                                  fontSize: 60,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                            Text(
-                              user.isEmpty ? 'नमस्ते' : 'नमस्ते, $user',
-                              style: const TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const Text('How can I help today?'),
-                            const SizedBox(height: 24),
-                            ActionChip(
-                              label: const Text('What can you do?'),
-                              onPressed: () => submit('What can you do?'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      reverse: true,
-                      padding: const EdgeInsets.all(18),
-                      itemCount: messages.length,
-                      itemBuilder: (c, i) {
-                        final m = messages[messages.length - i - 1];
-                        return Align(
-                          alignment: m.$1
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.all(15),
-                            constraints: BoxConstraints(
-                              maxWidth: MediaQuery.sizeOf(c).width * .78,
-                            ),
-                            decoration: BoxDecoration(
-                              color: m.$1 ? palette[color] : Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                            child: SelectableText(
-                              m.$2,
-                              style: TextStyle(
-                                color: m.$1 ? Colors.white : Colors.black87,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: Text(name, overflow: TextOverflow.ellipsis),
+          actions: [
+            IconButton(
+              tooltip: 'Accounts',
+              onPressed: demo ? null : books,
+              icon: const Icon(Icons.menu_book_outlined),
             ),
-            if (file.isNotEmpty)
-              InputChip(
-                label: Text(
-                  'Local only · $file',
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onDeleted: () => setState(() => file = ''),
-              ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (phase == 'Sleeping')
-                  TextButton.icon(
-                    onPressed: () => mic(null, true),
-                    icon: const Icon(Icons.hearing),
-                    label: const Text('Wake word'),
-                  ),
-                Flexible(
-                  child: Text(
-                    phase == 'Listening' && wake
-                        ? 'Listening for $name'
-                        : phase,
-                  ),
-                ),
-                if (phase != 'Sleeping')
-                  TextButton(onPressed: stop, child: const Text('Stop')),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 12, 14),
-              child: Row(
-                children: [
-                  PopupMenuButton<String>(
-                    tooltip: 'Attach',
-                    icon: const Icon(Icons.add),
-                    onSelected: pick,
-                    itemBuilder: (_) => [
-                      for (final item in ['Photo', 'File'])
-                        PopupMenuItem(value: item, child: Text(item)),
-                    ],
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: input,
-                      onSubmitted: submit,
-                      maxLength: 1500,
-                      textInputAction: TextInputAction.send,
-                      decoration: InputDecoration(
-                        counterText: '',
-                        hintText: 'Ask $name',
-                        border: const OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(30)),
-                        ),
-                        suffixIcon: IconButton(
-                          onPressed: () => submit(input.text),
-                          icon: const Icon(Icons.arrow_upward),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    tooltip: 'Microphone',
-                    onPressed: mic,
-                    icon: Icon(
-                      phase == 'Listening' ? Icons.stop : Icons.mic_none,
-                    ),
-                  ),
-                ],
-              ),
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: settings,
+              icon: const Icon(Icons.tune),
             ),
           ],
         ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (demo) const Text('DEMO  ·  No actions'),
+              Expanded(
+                child: messages.isEmpty
+                    ? Center(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              CircleAvatar(
+                                radius: 66,
+                                backgroundColor: palette[color],
+                                foregroundImage: (avatar ?? supplied) == null
+                                    ? null
+                                    : MemoryImage((avatar ?? supplied)!),
+                                child: const Text(
+                                  'च',
+                                  style: TextStyle(
+                                    fontSize: 60,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              Text(
+                                user.isEmpty ? 'नमस्ते' : 'नमस्ते, $user',
+                                style: const TextStyle(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Text('How can I help today?'),
+                              const SizedBox(height: 24),
+                              ActionChip(
+                                label: const Text('What can you do?'),
+                                onPressed: () => submit('What can you do?'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        reverse: true,
+                        padding: const EdgeInsets.all(18),
+                        itemCount: messages.length,
+                        itemBuilder: (c, i) {
+                          final m = messages[messages.length - i - 1];
+                          return Align(
+                            alignment: m.$1
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(15),
+                              constraints: BoxConstraints(
+                                maxWidth: MediaQuery.sizeOf(c).width * .78,
+                              ),
+                              decoration: BoxDecoration(
+                                color: m.$1 ? palette[color] : Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: SelectableText(
+                                m.$2,
+                                style: TextStyle(
+                                  color: m.$1 ? Colors.white : Colors.black87,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              if (file.isNotEmpty)
+                InputChip(
+                  label: Text(
+                    'Local only · $file',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onDeleted: () => setState(() => file = ''),
+                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (phase == 'Sleeping')
+                    TextButton.icon(
+                      onPressed: () => mic(null, true),
+                      icon: const Icon(Icons.hearing),
+                      label: const Text('Wake word'),
+                    ),
+                  Flexible(
+                    child: Text(
+                      phase == 'Listening' && wake
+                          ? 'Listening for $name'
+                          : phase,
+                    ),
+                  ),
+                  if (phase != 'Sleeping')
+                    TextButton(onPressed: stop, child: const Text('Stop')),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 12, 14),
+                child: Row(
+                  children: [
+                    PopupMenuButton<String>(
+                      tooltip: 'Attach',
+                      icon: const Icon(Icons.add),
+                      onSelected: pick,
+                      itemBuilder: (_) => [
+                        for (final item in ['Photo', 'File'])
+                          PopupMenuItem(value: item, child: Text(item)),
+                      ],
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: input,
+                        onSubmitted: submit,
+                        maxLength: 1500,
+                        textInputAction: TextInputAction.send,
+                        decoration: InputDecoration(
+                          counterText: '',
+                          hintText: 'Ask $name',
+                          border: const OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(30)),
+                          ),
+                          suffixIcon: IconButton(
+                            onPressed: () => submit(input.text),
+                            icon: const Icon(Icons.arrow_upward),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      tooltip: 'Microphone',
+                      onPressed: mic,
+                      icon: Icon(
+                        phase == 'Listening' ? Icons.stop : Icons.mic_none,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     ),
+  );
+}
+
+class TrialAccess extends StatefulWidget {
+  const TrialAccess({super.key});
+  @override
+  State<TrialAccess> createState() => _TrialAccessState();
+}
+
+class _TrialAccessState extends State<TrialAccess> {
+  final field = TextEditingController();
+  bool saved = false, editing = false, working = true;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    readToken();
+  }
+
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  Future<void> readToken() async {
+    try {
+      saved = (await secure.read(key: 'token'))?.isNotEmpty ?? false;
+      editing = !saved;
+    } catch (_) {
+      error = 'Unable to read secure storage.';
+    }
+    if (mounted) setState(() => working = false);
+  }
+
+  Future<void> change({bool remove = false}) async {
+    if (working) return;
+    final value = field.text.trim();
+    if (!remove && !RegExp(r'^[a-f0-9]{64}$').hasMatch(value)) {
+      setState(() => error = 'Check the 64-character trial token.');
+      return;
+    }
+    setState(() => working = true);
+    try {
+      if (remove) {
+        await secure.delete(key: 'token');
+      } else {
+        await secure.write(key: 'token', value: value);
+      }
+      if (!mounted) return;
+      field.clear();
+      saved = !remove;
+      editing = remove;
+      error = null;
+    } catch (_) {
+      error = 'Unable to update secure storage.';
+    }
+    if (mounted) setState(() => working = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      if (working)
+        const LinearProgressIndicator()
+      else if (editing) ...[
+        TextField(
+          controller: field,
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: 'Trial access token'),
+          onSubmitted: (_) => change(),
+        ),
+        FilledButton(
+          onPressed: () => change(),
+          child: const Text('Save token'),
+        ),
+        if (saved)
+          TextButton(
+            onPressed: () {
+              field.clear();
+              setState(() {
+                editing = false;
+                error = null;
+              });
+            },
+            child: const Text('Cancel'),
+          ),
+      ] else if (saved) ...[
+        const Text('Trial token saved • टोकन सेव है'),
+        Wrap(
+          children: [
+            TextButton(
+              onPressed: () => setState(() => editing = true),
+              child: const Text('Change token'),
+            ),
+            TextButton(
+              onPressed: () => change(remove: true),
+              child: const Text('Remove token'),
+            ),
+          ],
+        ),
+      ],
+      if (error != null) Text(error!),
+    ],
   );
 }

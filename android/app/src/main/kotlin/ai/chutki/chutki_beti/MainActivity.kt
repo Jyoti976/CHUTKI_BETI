@@ -12,6 +12,50 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    override fun onStart() {
+        super.onStart()
+        WakeService.visible = true
+        WakeService.active?.pause()
+    }
+    override fun onStop() {
+        super.onStop()
+        WakeService.visible = false
+        WakeService.active?.refresh()
+    }
+    private var afterGrant: ((Boolean)->Unit)? = null
+    private val wakePermissions = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val callback = afterGrant
+        afterGrant = null
+        callback?.invoke(grants.isNotEmpty() && grants.values.all { it })
+    }
+    private fun setupWake(lang:String,name:String,result:MethodChannel.Result) {
+        val needed = mutableListOf(android.Manifest.permission.RECORD_AUDIO)
+        if(android.os.Build.VERSION.SDK_INT>=33) needed.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        val missing = needed.filter { checkSelfPermission(it)!=0 }
+        if(missing.isEmpty() || android.os.Build.VERSION.SDK_INT<31){
+            result.success(enableWake(lang,name))
+            return
+        }
+        check(afterGrant==null)
+        afterGrant = { ok ->
+            if(!ok || isFinishing || !WakeService.visible) result.success("अनुमति नहीं मिली। सेवा बंद है।")
+            else result.success(runCatching { enableWake(lang,name) }.getOrDefault("सेवा उपलब्ध नहीं है।"))
+        }
+        wakePermissions.launch(missing.toTypedArray())
+    }
+    private fun enableWake(lang:String, name:String):String {
+        if(android.os.Build.VERSION.SDK_INT<31 || !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+            return "इस फ़ोन पर ऑफलाइन पहचान उपलब्ध नहीं है।"
+        check(!getSystemService(KeyguardManager::class.java).isDeviceLocked)
+        val manager=getSystemService(android.app.NotificationManager::class.java)
+        manager.createNotificationChannel(android.app.NotificationChannel(WakeService.channel,"Wake word microphone",android.app.NotificationManager.IMPORTANCE_LOW))
+        if(!manager.areNotificationsEnabled() || manager.getNotificationChannel(WakeService.channel).importance==0)
+            return "पहले नोटिफिकेशन चालू करें।"
+        startForegroundService(Intent(this,WakeService::class.java).putExtra("lang",lang).putExtra("name",name))
+        return "नोटिफिकेशन देखें। होम स्क्रीन पर जाकर नाम बोलें।"
+    }
     private val voice by lazy { Voice(this) }
     override fun onPause() { voice.cancel(); super.onPause() }
     private var pending: MethodChannel.Result? = null
@@ -25,6 +69,10 @@ class MainActivity : FlutterFragmentActivity() {
             val arg = call.argument<String>("text").orEmpty()
             try {
                 check(!getSystemService(KeyguardManager::class.java).isDeviceLocked)
+                if(call.method=="takeCommand"){result.success(WakeService.active?.takeCommand());return@setMethodCallHandler}
+                if(call.method=="wakeStatus"){result.success(WakeService.active!=null);return@setMethodCallHandler}
+                if(call.method=="wakeOff"){WakeService.active?.finishWake();result.success(true);return@setMethodCallHandler}
+                if(call.method=="wakeOn"){setupWake(arg,call.argument<String>("name").orEmpty(),result);return@setMethodCallHandler}
                 if(call.method=="sampleVoice"){voice.sample(result);return@setMethodCallHandler}
                 if(call.method=="mediaSupported") {
                     result.success(android.os.Build.VERSION.SDK_INT>=29)
