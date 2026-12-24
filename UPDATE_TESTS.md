@@ -1,0 +1,5 @@
+# Chutki Beti 0.1.1+2 • ARM64 trial
+- Gradle assembleRelease succeeded. Flutter Analyze found no issues. All 19 Flutter tests passed, including a simulated recording, comparison, playback request, biometric denial, selective removal and complete deletion. These tests use mocked phone services.
+- Both APKs passed apksigner verification against tools/signer.sha256. The package remains ai.chutki.chutki_beti. The version code increased from 1 to 2. The APK archive passed integrity checks. The local HTTP download and extracted ZIP returned the same SHA-256 as the verified build.
+- APK SHA-256 `2937bb0c77189183816a06aa0020ed57be395e3be27e5b9230b098d161e4c4ec`
+- Pending real phone testing of in-place installation, preservation of settings and records, microphone, biometric prompt, speaker playback, wake, battery and recognition accuracy. Email and SMS OTP delivery remain unverified. This update supersedes earlier statements about discarding all audio. Only consented enrollment clips are retained in encrypted phone storage for playback. Older templates cannot be played.

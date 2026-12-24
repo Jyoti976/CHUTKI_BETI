@@ -59,111 +59,70 @@ class VoiceScreen extends StatefulWidget {
   State<VoiceScreen> createState() => _VoiceScreenState();
 }
 
+const profileKey = 'owner.speaker.v1';
+List<Map> decodeProfile(String? raw) {
+  if (raw == null) return [];
+  final samples = (jsonDecode(raw) as List).cast<Map>();
+  if (samples.length > 3 ||
+      samples.any(
+        (m) =>
+            m['digest'] is! String ||
+            m['vector'] is! List ||
+            similarity(m['vector'], m['vector']) < .99,
+      )) {
+    throw const FormatException();
+  }
+  return samples.toList();
+}
+
 class _VoiceScreenState extends State<VoiceScreen> {
+  List<Map> samples = [];
+  bool busy = true,
+      review = false,
+      damaged = false,
+      recording = false,
+      playing = false;
   String status = 'प्रोफ़ाइल देख रहे हैं…';
-  bool registered = false, loading = true, listening = false;
+  int epoch = 0;
   @override
   void initState() {
     super.initState();
-    loadProfile();
+    load();
   }
 
-  Future<void> loadProfile() async {
+  Future<void> load() async {
     try {
-      final value = await secure.read(key: key);
-      registered = value != null;
-      status = registered
-          ? 'प्रोफ़ाइल सेव है। Check दबाकर नया वाक्य बोलें।'
-          : 'Register दबाएँ और हर बार अलग वाक्य बोलें।';
+      samples = decodeProfile(await secure.read(key: profileKey));
+      status = samples.isEmpty
+          ? 'Register दबाकर अपना पहला वाक्य बोलें।'
+          : 'Check में नमूने सुनें या नई आवाज़ मिलाएँ।';
     } catch (_) {
-      status = 'प्रोफ़ाइल पढ़ नहीं पाए। फिर कोशिश करें।';
+      damaged = true;
+      status = 'प्रोफ़ाइल पढ़ नहीं पाए। फिर कोशिश करें या Delete से हटाएँ।';
     }
-    if (mounted) setState(() => loading = false);
+    if (mounted) setState(() => busy = false);
   }
 
-  Future<void> cancelCapture() async {
+  Future<void> cancel() async {
     try {
       await voiceChannel.invokeMethod('cancelVoice');
-    } on PlatformException catch (_) {
-    } on MissingPluginException catch (_) {}
+    } catch (_) {}
   }
 
-  Future<void> confirmDelete() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('आवाज़ की प्रोफ़ाइल हटाएँ?'),
-        content: const Text('सभी नमूने हट जाएँगे। दोबारा Register करना होगा।'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (yes == true && mounted) await action('Delete');
-  }
-
-  bool busy = false;
-  int epoch = 0;
-  static const key = 'owner.speaker.v1';
-  final pending = <Map>[];
   @override
   void dispose() {
     epoch++;
-    cancelCapture();
-    pending.clear();
+    cancel();
+    samples.clear();
     super.dispose();
   }
 
-  Future<void> action(String op) async {
-    if (busy) return;
-    final id = ++epoch;
-    setState(() {
-      busy = true;
-      status = 'फ़ोन पर पहचान की पुष्टि करें।';
-    });
-    try {
-      final authorized = await LocalAuthentication().authenticate(
-        localizedReason: 'Authorize voice profile access',
-        options: const AuthenticationOptions(biometricOnly: true),
-      );
-      if (!mounted || id != epoch) return;
-      if (!authorized) {
-        status = 'पहचान की पुष्टि नहीं हुई।';
-        return;
-      }
-      if (op == 'Delete') {
-        await secure.delete(key: key);
-        pending.clear();
-        registered = false;
-        status = 'प्रोफ़ाइल और नमूने हटा दिए गए हैं।';
-        return;
-      }
-      final stored = await secure.read(key: key);
-      if (!mounted || id != epoch) return;
-      registered = stored != null;
-      if (op == 'Check' && stored == null) {
-        status = 'पहले तीन नमूने पूरे करें।';
-        return;
-      }
-      if (op == 'Register' && stored != null) {
-        status = 'Delete your existing profile before replacing it.';
-        return;
-      }
-      if (!mounted || id != epoch) return;
-      final consent = await showDialog<bool>(
+  Future<bool> ask(String title, String message, String button) async =>
+      await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text('$op voice'),
-          content: const Text(
-            'माइक 4 सेकंड के लिए चालू करें? अलग वाक्य बोलें। ऑडियो सेव नहीं होगा। आवाज़ की पहचान का डेटा इसी फ़ोन पर एन्क्रिप्ट करके रखा जाएगा।',
-          ),
+          title: Text(title),
+          content: Text(message),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
@@ -171,119 +130,229 @@ class _VoiceScreenState extends State<VoiceScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('Start microphone'),
+              child: Text(button),
             ),
           ],
         ),
+      ) ??
+      false;
+  Future<void> save(List<Map> next) async {
+    if (next.isEmpty) {
+      await secure.delete(key: profileKey);
+    } else {
+      await secure.write(key: profileKey, value: jsonEncode(next));
+    }
+    samples = next;
+    damaged = false;
+    review = next.isNotEmpty;
+  }
+
+  Future<void> act(String op, [int? index]) async {
+    if (busy) return;
+    final id = ++epoch;
+    bool current() => mounted && epoch == id;
+    setState(() {
+      busy = true;
+      status = 'फ़ोन पर पहचान की पुष्टि करें।';
+    });
+    try {
+      if (op == 'Delete') {
+        if (!await ask(
+          index == null ? 'पूरी प्रोफ़ाइल हटाएँ?' : 'नमूना ${index + 1} हटाएँ?',
+          index == null
+              ? 'सभी रिकॉर्डिंग और पहचान का डेटा हट जाएगा।'
+              : 'सिर्फ़ यह रिकॉर्डिंग और उसकी पहचान का डेटा हटेगा।',
+          'Delete',
+        )) {
+          status = 'रद्द किया गया।';
+          return;
+        }
+      }
+      if (!current()) return;
+      final authorized = await LocalAuthentication().authenticate(
+        localizedReason: 'Authorize voice profile access',
+        options: const AuthenticationOptions(biometricOnly: true),
       );
-      if (consent != true ||
-          !mounted ||
-          id != epoch ||
+      if (!current()) return;
+      if (!authorized) {
+        status = 'पहचान की पुष्टि नहीं हुई।';
+        return;
+      }
+      if (op == 'Delete') {
+        await save(
+          index == null ? <Map>[] : (List<Map>.of(samples)..removeAt(index)),
+        );
+        status = index == null
+            ? 'प्रोफ़ाइल हटा दी गई।'
+            : 'नमूना हट गया। बाकी ${samples.length}/3।';
+        return;
+      }
+      if (op == 'Play') {
+        setState(() {
+          playing = true;
+          status = 'नमूना ${index! + 1} बज रहा है…';
+        });
+        await voiceChannel.invokeMethod('playVoice', {
+          'text': samples[index!]['audio'],
+        });
+        await Future<void>.delayed(const Duration(seconds: 4));
+        if (current()) status = 'नमूना ${index + 1} सुना गया।';
+        return;
+      }
+      final enrolling = op == 'Register';
+      final consent = await ask(
+        enrolling ? 'Register' : 'आवाज़ मिलाएँ',
+        enrolling
+            ? '4 सेकंड का अलग वाक्य बोलें। रिकॉर्डिंग और पहचान का डेटा एन्क्रिप्ट करके इसी फ़ोन में रखेंगे। आप इसे सुन और मिटा सकते हैं।'
+            : '4 सेकंड का नया वाक्य बोलें। जाँच की रिकॉर्डिंग सेव नहीं होगी।',
+        'Start microphone',
+      );
+      if (!current()) return;
+      if (!consent ||
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        if (id == epoch) status = 'रद्द किया गया।';
+        status = 'रद्द किया गया।';
         return;
       }
       setState(() {
-        listening = true;
-        status = 'माइक चालू • 4 सेकंड तक बोलें…';
+        recording = true;
+        status = 'माइक चालू • 4 सेकंड बोलें…';
       });
       final sample = await voiceChannel
           .invokeMapMethod<String, dynamic>('sampleVoice')
           .timeout(const Duration(seconds: 16));
-      if (!mounted || id != epoch) return;
-      listening = false;
-      if (sample == null) {
+      if (!current()) return;
+      setState(() {
+        recording = false;
+      });
+      if (sample == null ||
+          sample['digest'] is! String ||
+          sample['vector'] is! List ||
+          similarity(sample['vector'], sample['vector']) < .99) {
         status = 'नमूना नहीं मिला। फिर बोलें।';
         return;
       }
-      if (op == 'Check') {
-        status = voiceMatches(jsonDecode(stored!), sample)
-            ? 'आवाज़ मिलती है। इससे पहचान साबित नहीं होती।'
-            : 'आवाज़ नहीं मिली या नमूना दोहराया गया।';
-      } else {
-        if (pending.isNotEmpty && !voiceMatches(pending, sample)) {
-          status = 'नमूना अलग है या दोहराया गया। फिर कोशिश करें।';
-          return;
-        }
-        pending.add(sample);
-        if (pending.length == 3) {
-          await secure.write(key: key, value: jsonEncode(pending));
-          pending.clear();
-          registered = true;
-          status = 'तीनों नमूने पूरे हुए। प्रोफ़ाइल सेव है।';
-        } else {
-          status =
-              'नमूना ${pending.length}/3 मिला। इसी स्क्रीन पर फिर Register दबाएँ।';
-        }
+      if (samples.any((s) => s['digest'] == sample['digest'])) {
+        status = 'यही नमूना पहले लिया गया है। नया वाक्य बोलें।';
+        return;
       }
+      final matches = voiceMatches(samples, sample);
+      if (!enrolling) {
+        final count = samples
+            .where((s) => similarity(s['vector'], sample['vector']) >= .65)
+            .length;
+        status =
+            '${matches ? "आवाज़ मिलती है" : "पूरा मिलान नहीं हुआ"} • $count/${samples.length} नमूने मिले।${samples.length < 3 ? " यह शुरुआती जाँच है।" : ""}';
+        return;
+      }
+      if (samples.isNotEmpty && !matches) {
+        status = 'पहले नमूने से आवाज़ नहीं मिली। शांत जगह पर फिर बोलें।';
+        return;
+      }
+      if (samples.length >= 3 ||
+          sample['audio'] is! String ||
+          base64Decode(sample['audio']).length != 128000) {
+        status = 'रिकॉर्डिंग सेव नहीं हुई।';
+        return;
+      }
+      await save([...samples, sample]);
+      status = 'नमूना ${samples.length}/3 सेव हुआ।';
     } catch (e) {
-      if (id == epoch) {
-        if (pending.length == 3) pending.removeLast();
+      if (current()) {
         status = switch (e) {
           PlatformException(code: 'permission') =>
             'Android Settings में माइक की अनुमति दें।',
           PlatformException(code: 'sample') =>
-            'आवाज़ साफ़ नहीं मिली। शांत जगह पर फिर बोलें।',
-          _ => 'काम पूरा नहीं हुआ। माइक, बायोमेट्रिक और स्टोरेज जाँचें।',
+            'आवाज़ बहुत धीमी, तेज़ या अस्पष्ट थी। फिर बोलें।',
+          _ => 'काम पूरा नहीं हुआ। बायोमेट्रिक, माइक और स्टोरेज जाँचें।',
         };
       }
     } finally {
-      if (mounted && id == epoch) {
-        await cancelCapture();
-        if (mounted && id == epoch) {
+      if (current()) {
+        await cancel();
+        if (current()) {
           setState(() {
             busy = false;
-            listening = false;
+            recording = false;
+            playing = false;
           });
         }
       }
     }
   }
 
+  Widget row(int i) {
+    final sample = samples[i];
+    final audio = sample['audio'] is String;
+    final levels = sample['levels'];
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            title: Text('नमूना ${i + 1}'),
+            subtitle: Text(
+              audio ? '4 सेकंड' : 'पुराना नमूना • ऑडियो उपलब्ध नहीं',
+            ),
+            leading: IconButton(
+              tooltip: 'सुनें ${i + 1}',
+              onPressed: busy || !audio ? null : () => act('Play', i),
+              icon: const Icon(Icons.play_circle_outline),
+            ),
+            trailing: IconButton(
+              tooltip: 'हटाएँ ${i + 1}',
+              onPressed: busy ? null : () => act('Delete', i),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ),
+          if (levels is List && levels.length == 32)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: SizedBox(
+                height: 28,
+                child: Row(
+                  children: [
+                    for (final v in levels)
+                      Expanded(
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                          height: 2 + 26 * sqrt((v as num).clamp(0, 100) / 100),
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Voice profile')),
     body: ListView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(16),
       children: [
-        const Text(
-          'Voice profile • केवल इस फ़ोन पर',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        Text(
+          samples.length == 3
+              ? 'Registered • 3/3'
+              : 'नमूने ${samples.length}/3',
         ),
-        const SizedBox(height: 12),
-        if (!loading) ...[
-          Text(registered ? 'Registered • 3/3' : 'नमूने ${pending.length}/3'),
-          LinearProgressIndicator(value: registered ? 1 : pending.length / 3),
-        ],
-        Card(
-          child: ListTile(
-            leading: Icon(
-              listening
-                  ? Icons.mic
-                  : registered
-                  ? Icons.verified_user_outlined
-                  : Icons.info_outline,
-            ),
-            title: Semantics(liveRegion: true, child: Text(status)),
-          ),
+        LinearProgressIndicator(value: busy ? null : samples.length / 3),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Semantics(liveRegion: true, child: Text(status)),
         ),
-        if (listening) const LinearProgressIndicator(),
-        if (!registered)
-          const Text(
-            'तीनों नमूने इसी स्क्रीन पर पूरे करें। बीच में वापस जाने पर अधूरे नमूने हट जाते हैं।',
-          ),
-        const SizedBox(height: 12),
-        if (loading)
-          const LinearProgressIndicator()
-        else if (busy)
+        if (playing || recording)
           FilledButton(
             onPressed: () async {
               epoch++;
-              await cancelCapture();
+              await cancel();
               if (mounted) {
                 setState(() {
+                  playing = false;
+                  recording = false;
                   busy = false;
-                  listening = false;
                   status = 'रोक दिया गया।';
                 });
               }
@@ -291,24 +360,42 @@ class _VoiceScreenState extends State<VoiceScreen> {
             child: const Text('Stop'),
           )
         else ...[
-          if (!registered)
-            FilledButton(
-              onPressed: () => action('Register'),
-              child: const Text('Register'),
-            ),
-          if (registered)
-            FilledButton(
-              onPressed: () => action('Check'),
-              child: const Text('Check'),
-            ),
-          if (registered || pending.isNotEmpty)
-            OutlinedButton(
-              onPressed: confirmDelete,
-              child: const Text('Delete'),
-            ),
+          FilledButton(
+            onPressed: busy || damaged || samples.length == 3
+                ? null
+                : () => act('Register'),
+            child: const Text('Register'),
+          ),
+          OutlinedButton(
+            onPressed: busy
+                ? null
+                : () {
+                    setState(() {
+                      review = true;
+                      status = samples.isEmpty
+                          ? 'कोई नमूना सेव नहीं है।'
+                          : '${samples.length} नमूने • ${samples.where((m) => m["audio"] is String).length} रिकॉर्डिंग सुन सकते हैं।';
+                    });
+                  },
+            child: const Text('Check'),
+          ),
+          OutlinedButton(
+            onPressed: busy || (!damaged && samples.isEmpty)
+                ? null
+                : () => act('Delete'),
+            child: const Text('Delete'),
+          ),
         ],
+        if (review && samples.isNotEmpty) ...[
+          for (int i = 0; i < samples.length; i++) row(i),
+          FilledButton.tonal(
+            onPressed: busy ? null : () => act('Compare'),
+            child: const Text('नई आवाज़ मिलाएँ'),
+          ),
+        ],
+        const SizedBox(height: 10),
         const Text(
-          'ऑडियो रिकॉर्डिंग सेव नहीं होती। यह प्रयोगात्मक तुलना है। रिकॉर्ड की गई या कृत्रिम आवाज़ से गलत परिणाम आ सकता है। इससे फ़ोन अनलॉक नहीं होता।',
+          'आवाज़ की तुलना प्रयोगात्मक है। इससे पहचान की पुष्टि या फ़ोन अनलॉक नहीं होता।',
         ),
       ],
     ),

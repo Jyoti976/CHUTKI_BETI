@@ -1,0 +1,3 @@
+Speaker model by WeSpeaker • VoxCeleb ResNet34 LM, CC BY 4.0. Metadata added for sherpa-onnx.
+https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM
+https://creativecommons.org/licenses/by/4.0/

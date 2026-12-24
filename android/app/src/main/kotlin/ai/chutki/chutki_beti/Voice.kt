@@ -19,7 +19,35 @@ class Voice(private val activity: Activity) {
     private val pending = AtomicBoolean()
     @Volatile private var recorder: AudioRecord? = null
 
+    private var player: android.media.AudioTrack? = null
+
+    fun play(encoded: String) {
+        check(!activity.getSystemService(KeyguardManager::class.java).isDeviceLocked)
+        cancel()
+        val data = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
+        try {
+            require(data.size == 128000)
+            val track = android.media.AudioTrack.Builder()
+                .setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(16000)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(data.size)
+                .setTransferMode(android.media.AudioTrack.MODE_STATIC).build()
+            player=track
+            check(track.write(data,0,data.size)==data.size)
+            track.play()
+            activity.window.decorView.postDelayed({
+                if(player===track) cancel()
+            },4200)
+        } finally { data.fill(0) }
+    }
+
     fun cancel() {
+        player?.release()
+        player=null
         epoch.incrementAndGet()
         runCatching { recorder?.stop() }
     }
@@ -57,14 +85,20 @@ class Voice(private val activity: Activity) {
                 check(generation==epoch.get() && !activity.getSystemService(KeyguardManager::class.java).isDeviceLocked)
                 val digest=MessageDigest.getInstance("SHA-256")
                 var voiced=0
+                var clipped=0
+                val peaks=IntArray(32)
                 for(i in pcm.indices){
                     val s=pcm[i].toInt()
                     digest.update(s.toByte())
                     digest.update((s shr 8).toByte())
                     wave[i]=s/32768f
-                    if(kotlin.math.abs(s)>350) voiced++
+                    val magnitude=kotlin.math.abs(s)
+                    if(magnitude>350) voiced++
+                    if(magnitude>=32760) clipped++
+                    val bin=i/2000
+                    peaks[bin]=maxOf(peaks[bin],magnitude)
                 }
-                check(voiced>2000)
+                check(voiced>2000 && clipped<640)
                 val model=SpeakerEmbeddingExtractor(activity.assets,SpeakerEmbeddingExtractorConfig("speaker.onnx",2,false,"cpu"))
                 try{
                     val stream=model.createStream()
@@ -74,7 +108,11 @@ class Voice(private val activity: Activity) {
                         check(model.isReady(stream))
                         val vec=model.compute(stream)
                         check(vec.size==256 && vec.all{it.isFinite()})
-                        mapOf("vector" to vec.map{it.toDouble()},"digest" to android.util.Base64.encodeToString(digest.digest(),2))
+                        val raw = java.nio.ByteBuffer.allocate(pcm.size*2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        raw.asShortBuffer().put(pcm)
+                        val audio = android.util.Base64.encodeToString(raw.array(),2)
+                        raw.array().fill(0)
+                        mapOf("audio" to audio,"levels" to peaks.map { it*100/32768 }, "vector" to vec.map{it.toDouble()},"digest" to android.util.Base64.encodeToString(digest.digest(),2))
                     } finally {stream.release()}
                 } finally {model.release()}
             }

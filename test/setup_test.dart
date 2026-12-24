@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:chutki_beti/login.dart';
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:chutki_beti/voice.dart";
@@ -107,16 +108,96 @@ void main() {
     expect(await secure.read(key: 'token'), 'a' * 64);
   });
   testWidgets('saved voice shows Check and delete can be cancelled', (t) async {
-    FlutterSecureStorage.setMockInitialValues({'owner.speaker.v1': '[]'});
+    final old = jsonEncode(
+      List.generate(
+        3,
+        (i) => {'digest': 'd$i', 'vector': List.filled(256, 1.0)},
+      ),
+    );
+    FlutterSecureStorage.setMockInitialValues({profileKey: old});
     await t.pumpWidget(const MaterialApp(home: VoiceScreen()));
     await t.pumpAndSettle();
     expect(find.text('Registered • 3/3'), findsOneWidget);
     expect(find.textContaining('https://'), findsNothing);
     expect(find.text('Check'), findsOneWidget);
     await t.tap(find.text('Delete'));
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
-    expect(await secure.read(key: 'owner.speaker.v1'), '[]');
+    expect(await secure.read(key: profileKey), old);
+  });
+  testWidgets('record, review, play and delete only one protected sample', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(600, 1400));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({profileKey: '[]'});
+    final messenger = t.binding.defaultBinaryMessenger;
+    var authorized = true;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => authorized,
+    );
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    int n = 0, plays = 0;
+    messenger.setMockMethodCallHandler(voiceChannel, (call) async {
+      if (call.method == 'sampleVoice') {
+        return {
+          'audio': base64Encode(Uint8List(128000)),
+          'digest': 's${++n}',
+          'vector': List.filled(256, 1.0),
+          'levels': List.filled(32, 50),
+        };
+      }
+      if (call.method == 'playVoice') {
+        plays++;
+        expect(call.arguments['text'], isNotEmpty);
+      }
+      return true;
+    });
+    Future<void> tap(String label) async {
+      await t.tap(find.text(label).last);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 400));
+    }
+
+    await t.pumpWidget(const MaterialApp(home: VoiceScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('नमूने 0/3'), findsOneWidget);
+    for (int i = 1; i <= 2; i++) {
+      await tap('Register');
+      await tap('Start microphone');
+      await tap('Check');
+      expect(find.text('नमूने $i/3'), findsOneWidget);
+      expect(find.byTooltip('सुनें $i'), findsOneWidget);
+    }
+    await t.tap(find.byTooltip('सुनें 1'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(plays, 1);
+    await tap('नई आवाज़ मिलाएँ');
+    await tap('Start microphone');
+    expect(find.textContaining('2/2'), findsOneWidget);
+    for (final ok in [false, true]) {
+      authorized = ok;
+      await t.tap(find.byTooltip('हटाएँ 1'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await tap('Delete');
+      expect(
+        decodeProfile(await secure.read(key: profileKey)).length,
+        ok ? 1 : 2,
+      );
+    }
+    expect(
+      decodeProfile(await secure.read(key: profileKey)).single['digest'],
+      's2',
+    );
+    await tap('Delete');
+    await tap('Delete');
+    expect(await secure.read(key: profileKey), isNull);
   });
 }

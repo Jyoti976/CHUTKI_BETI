@@ -860,26 +860,6 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              TextButton(
-                onPressed: () => showDialog<void>(
-                  context: c,
-                  builder: (d) => AlertDialog(
-                    title: const Text('Model license'),
-                    content: const SingleChildScrollView(
-                      child: Text(
-                        'Speaker model by WeSpeaker • VoxCeleb ResNet34 LM, CC BY 4.0. Metadata added for sherpa-onnx.\nhttps://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM\nhttps://creativecommons.org/licenses/by/4.0/',
-                      ),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(d),
-                        child: const Text('Close'),
-                      ),
-                    ],
-                  ),
-                ),
-                child: const Text('Model license'),
-              ),
               const Center(child: Text('Chutki Beti  ·  0.1.1+2')),
             ],
           );

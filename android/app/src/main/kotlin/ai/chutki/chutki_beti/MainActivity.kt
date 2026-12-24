@@ -73,6 +73,7 @@ class MainActivity : FlutterFragmentActivity() {
                 if(call.method=="wakeStatus"){result.success(WakeService.active!=null);return@setMethodCallHandler}
                 if(call.method=="wakeOff"){WakeService.active?.finishWake();result.success(true);return@setMethodCallHandler}
                 if(call.method=="wakeOn"){setupWake(arg,call.argument<String>("name").orEmpty(),result);return@setMethodCallHandler}
+                if(call.method=="playVoice"){voice.play(arg);result.success(true);return@setMethodCallHandler}
                 if(call.method=="sampleVoice"){voice.sample(result);return@setMethodCallHandler}
                 if(call.method=="mediaSupported") {
                     result.success(android.os.Build.VERSION.SDK_INT>=29)
