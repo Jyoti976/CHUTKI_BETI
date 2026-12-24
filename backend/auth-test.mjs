@@ -11,7 +11,7 @@ global.fetch=async(url,options)=>{
  calls++;
  if(url.endsWith('/user'))return Response.json(user);
  const body=JSON.parse(options.body);
- if(url.endsWith('/otp'))return Response.json({});
+ if(url.endsWith('/otp')){assert.deepEqual(body,{email,create_user:true});return Response.json({});}
  if(url.endsWith('/verify')){
    if(used||body.token!=='123456'||body.email!==email)return Response.json({}, {status:403});
    used=true;
@@ -39,3 +39,7 @@ assert.equal((await request('refresh',{refresh:'refresh'})).status,401);
 assert.equal((await request('send',{contact:email},createAuth(env,async()=>false))).status,429);
 assert.equal((await request('send',{contact:email},createAuth({},async()=>true))).status,503);
 console.log('Mock OTP checks passed');
+const {readFileSync}=await import('node:fs');
+const template=readFileSync(new URL('./email-otp.html',import.meta.url),'utf8');
+assert.equal(template.split('{{ .Token }}').length,2);
+assert.doesNotMatch(template,/ConfirmationURL|href=|src=/);

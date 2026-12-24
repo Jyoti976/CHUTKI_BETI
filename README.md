@@ -89,3 +89,7 @@ The internal trial limits admission to invited addresses and numbers. Local reco
 4. In Settings use Send OTP and Verify OTP. The provider handles code expiry and single use. The app saves the session in encrypted storage and renews it when necessary. Disconnect clears local access and requests server logout. If renewal fails, disconnect and log in again. A previously issued access token can remain valid until expiry. Remove a contact from the server allowlist to revoke its entitlement.
 
 Run `node backend/auth-test.mjs` for mocked provider checks. Before distribution, verify real delivery, rejection of invalid and reused codes, restart, renewal, and logout on an Android device.
+
+#### Email-only trial delivery
+
+In Supabase Auth, enable email sign-in and require email confirmation. Use the HTML in [email-otp.html](backend/email-otp.html) for both Confirm signup and Magic Link, with the subject `Chutki Beti • Login code`. The template uses the provider's single-use code. Leave SMS off. For testing with the built-in sender, invite only an address eligible under the Supabase project team's delivery restrictions. Other addresses require configured SMTP. Keep the backend trial allowlist in Render, never the repository. Do not store mail credentials in the app.
