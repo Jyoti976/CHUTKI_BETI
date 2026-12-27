@@ -7,6 +7,10 @@ try {
    assert.equal(await ledger.reserve('test',100,1),false);
    console.log('Restart preserved the limit');
  } else {
+   const sends=await Promise.all(Array.from({length:10},()=>ledger.cooldown('resend:test',1000)));
+   assert.equal(sends.filter(Boolean).length,1);
+   assert.equal(await ledger.cooldown('resend:test',60999),false);
+   assert.equal(await ledger.cooldown('resend:test',61000),true);
    const rows=await Promise.all(Array.from({length:30},()=>ledger.reserve('test',100,10)));
    assert.equal(rows.filter(Boolean).length,10);
    assert.equal(await ledger.reserve('large',5,6),false);

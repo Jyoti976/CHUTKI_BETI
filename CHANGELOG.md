@@ -4,7 +4,7 @@
 |---|---|---|
 | 0.1.0+1 | In development | First Chutki Beti internal trial. No signed release published. |
 | 0.1.1+2 | Signed ARM64 trial built | Optional Android 12+ offline wake sessions, a new launcher icon, encrypted playback and individual removal of voice samples, first-run mic setup, independent wallpaper and trial token controls. Device tests pending. |
-| 0.2.0+3 | Requires approval | Approved improvements only |
+| 0.2.0+3 | Unreleased candidate | Free naming, authenticated settings, account vaults, diary, learning preference, email controls, safer tool dispatch, synthetic wake study and APK checks. Calls, messaging and camera blocked pending voice verification. |
 | 1.0.0 | Future | Stable after field testing. Assign a higher unused build code. |
 
 Retain package, signing key, preference keys, record key and additive database migrations. Never roll a build code backwards.

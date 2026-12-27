@@ -56,3 +56,8 @@ app.*.map.json
 /android/app/libs/sherpa.aar
 /android/app/src/main/assets/speaker.onnx
 /android/.kotlin/
+/verified/
+research.onnx
+research.json
+melspectrogram.onnx
+embedding_model.onnx

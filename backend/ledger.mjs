@@ -19,5 +19,11 @@ export async function openLedger(url) {
       RETURNING n`;
     return rows.length===1;
   }
-  return {reserve, close:()=>sql.end({timeout:2})};
+  async function cooldown(period,now) {
+    const rows=await sql`INSERT INTO chutki_usage(period,n) VALUES(${period},${now})
+      ON CONFLICT(period) DO UPDATE SET n=excluded.n
+      WHERE chutki_usage.n+60000 <= excluded.n RETURNING n`;
+    return rows.length===1;
+  }
+  return {reserve,cooldown, close:()=>sql.end({timeout:2})};
 }

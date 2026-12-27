@@ -9,7 +9,7 @@ assert.equal(indiaTime(Date.parse('2026-01-01T18:30:00Z')),'2026-01-02T00:00');
 const token='a'.repeat(64);
 delete process.env.DATABASE_URL;
 delete process.env.RENDER;
-Object.assign(process.env,{TOKEN_HASH:createHash('sha256').update(token).digest('hex'),OPENAI_API_KEY:'fake',DAILY_INR:'10',DAILY_CALLS:'10',DAILY_MICRO_USD:'17024',INPUT_MICRO_USD_PER_M:'1000000',OUTPUT_MICRO_USD_PER_M:'1000000',DB_PATH:'/tmp/trial-'+process.pid,PORT:''});
+Object.assign(process.env,{TOKEN_HASH:createHash('sha256').update(token).digest('hex'),ALLOW_LEGACY_TRIAL:'yes',APPROVED_MODEL:'gpt-4o-mini',OPENAI_API_KEY:'fake',DAILY_INR:'10',DAILY_CALLS:'10',DAILY_MICRO_USD:'17024',INPUT_MICRO_USD_PER_M:'1000000',OUTPUT_MICRO_USD_PER_M:'1000000',DB_PATH:'/tmp/trial-'+process.pid,PORT:''});
 const {server}=await import('./server.mjs');
 const request=fetch;
 global.fetch=async()=>Response.json({output:[{content:[{type:'output_text',text:'Hello'}]}]});

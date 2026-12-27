@@ -1,3 +1,52 @@
+# Chutki Beti 0.2.0+3 candidate, 27 December 2026
+
+**Release blocked. No APK or download exists for this candidate.** The historical snapshot below describes earlier work only. Its device, build and credential statements do not apply to this checkout.
+
+## Baseline and architecture
+
+A clean main at 39745df reported 0.1.1+2. The issue log reserved 0.2.0+3. No tags identified a higher code. Confirm the highest installed and distributed code independently before release. The app ID and namespace remain ai.chutki.chutki_beti, minSdk 23 and signing alias chutki. Flutter 3.32.8 defaults to target 35. Source now explicitly compiles and targets 36 with AGP 8.10.1 for the [Play phone update requirement](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en). These Android changes are unbuilt.
+
+Flutter handles chat, user review, settings and local records. Native Android provides a constrained MethodChannel, keyguard checks, voice sampling, SAF and experimental speech sessions. Sensitive record payloads use AES-GCM with book and row ID as associated data. File and key suffixes derive from the origin and Supabase subject. The offline database and ledger-key retain their exact old names. No row copy or schema change occurs. Schema v1 to v2 still adds the index transactionally. Row IDs and book labels remain plaintext. Never assume that signing in grants access to earlier records.
+
+The Node service checks invitation and Supabase status and reserves budget before calling the text adapter. PostgreSQL is required on Render. Local testing used isolated SQLite and PostgreSQL. No external account was provisioned. Origin ownership, deployed service health, provider entitlement and mail delivery remain unverified. The email-only startup path needs AUTH_URL, AUTH_PUBLISHABLE_KEY, AUTH_CONTACTS, DURABLE_BUDGET=yes and durable storage. Use the host secret manager. The new installation header requires a coordinated app and backend rollout. Older OTP clients without the header will fail. A client identifier can be rotated and proxy peers can be shared. Provider limits remain necessary.
+
+## Eight update areas
+
+| Area | Evidence and available behavior | Gates and safe alternative |
+|---|---|---|
+| 1. Login and identity | Mock email send, verify, expiry, reuse, renewal, logout, offline error and atomic cooldown. SMS disabled. Authenticated manual Free naming, optional form of address and father name, Hindi default. Separate email record vaults. | Test approved email and revocation in a real session. Logout leaves encrypted records in place. Settings, portraits, chat and enrollment are device-wide. Device credentials are a shared trust boundary. Full account isolation, session expiry during an open view and recovery need work. Use a single-owner device. |
+| 2. Brain and tools | Text-only OpenAI adapter, server allowlist, timeout, cancellation, budget, user disclosure and offline commands. Manual reviewed Maps, contacts viewer, social app launch, calendar handoff and Spotify search are source-only. Local date, time, help and wake-service battery. | No live API. No automatic retries for billable calls. Use destination apps manually for playback, calls, messaging, camera, research, store, calendar details or unsupported control. No navigation SDK, Hindu calendar extraction, earphone interpretation, media controls or custom directions. Six locale requests depend on installed engines. |
+| 3. Owner voice | Pinned WeSpeaker and sherpa assets fetched with hash checks. Existing encrypted enrollment, sample playback and removal retained. No family profiles. Avatar, wallpaper, theme and speed retained. | Advisory comparison only. No trusted per-turn voice, spoof defense, calibration or adaptive updates. Spoken tool requests fail closed. Use manual local controls. Camera source remains disconnected and permission removed. |
+| 4. Sending | Native dial, SMS, email and WhatsApp handoffs removed. Dart manual allowlist excludes these and arbitrary research. No queued sends. | No immutable draft protocol, live speaker verification, fresh spoken confirmation or final unlock-bound send. Use the other app directly. No claim of delivery. |
+| 5. Memory and retention | Authenticated local diary supports explicit save, search, edit and delete. Separate learning preference selects the initial records section and supports reset. Personal and business books, Undo, single-item invoices and manual GST remain. No memory retrieval by AI. | Diary export, general recovery, timeout, Unicode PDF fonts and device backup validation pending. Only consented enrollment audio is intentionally retained until removed. No diagnostic recorder or scheduled expiry system. No forensic erasure guarantee. |
+| 6. Wake | New aliases and Stop handling. Android repeated speech recognition remains a labeled fallback. Separate synthetic openWakeWord study below. | No Android openWakeWord engine, validated custom import, VAD, quantization or streaming parity. Use the manual mic. No assurance of lockscreen, OEM background behavior, music coexistence or battery impact. |
+| 7. Settings and security | Device-authenticated settings, explicit Android components, financial phrase filters, backup exclusions. No payment, billing, installation, accessibility, device admin or automatic send permission. | Phrase filters are incomplete across languages and disguises. Audit SAF handlers, merged permissions, third-party code and signer identity on device. Tester Premium is no commercial entitlement. |
+| 8. Integration and release | Local checks below. CI now requests SDK 36, runs email-only checks and Android lint, and verifies universal APK metadata before private upload. | No release, Android compile, CI dispatch, hardware, installed owner APK or production service verification. Never distribute this candidate. |
+
+Source manifest requests microphone, internet, biometric, notifications and microphone foreground service. Storage read/write and camera permissions are removed. Verify the merged manifest, Android 12+ transfer rules, 16 KB native library alignment and all runtime permission revocations before distribution. Pin checks are not a dependency vulnerability review.
+
+## Evidence from this checkout
+
+- flutter doctor -v identified Flutter 3.32.8 at edada7c56e, Dart 3.8.1, a shallow SDK checkout, no Android SDK, Linux desktop only. Java runtime 21, no javac executable. CI specifies JDK 17.
+- flutter pub get --enforce-lockfile succeeded with unchanged lock. flutter analyze --no-pub reported no issues after fixes. flutter test --no-pub -r expanded passed 22 tests. The SQLite FFI profile fixture reopened three isolated databases with mock secure storage. Helvetica warnings remain.
+- python3 test/migration.py preserved three synthetic payloads. No Android Keystore or physical upgrade was exercised.
+- node backend/test.mjs passed 11 assertions. node backend/auth-test.mjs and node backend/email-only-test.mjs passed with provider mocks. node backend/ledger-test.mjs passed concurrent cap and cooldown checks on a disposable PostgreSQL instance. A restart followed by --restart preserved the cap.
+- Kotlin 2.1.0 compiled WakeWords.kt and ToolPolicy.kt. java -ea with the compiled jar and test/WakeWordsTest.java passed phrase, denial and handler checks. No Android framework classes were compiled. python3 tools/voice_assets.py passed both checksum checks. The AAR contains JNI libraries for arm64-v8a, armeabi-v7a and x86_64. These are not verified APK ABIs.
+- tools/train_wake.py ran locally on CPU with 192 synthetic training clips. Other eSpeak voice variants and speeds produced 48 positive and 144 negative trials, including noise and an Odia voice setting. At 0.5 there were zero misses and six false matches. The ONNX outputs matched scikit-learn within the script tolerance. SHA-256 of the experimental classifier was ab1abb3ff584611364c86c3dcfec14e1a7d916dc443469a6eead85ced09f33ff. This is a small synthetic clip study. No real-world rates, Colab execution or speaker identity conclusions follow.
+- XML and workflow YAML parsed. git diff --check passed. No tracked keystore or APK was found. Full secret, licensing, dependency and Android lint scans remain open. tools/verify_release.py rejected absent output. No size, APK SHA-256, actual package metadata, signer comparison, upload or download can be reported.
+
+## Before release
+
+The [model page](https://developers.openai.com/api/docs/models/gpt-4o-mini) marked the existing model deprecated and showed USD 0.15 input and 0.60 output per million text tokens. Keep APPROVED_MODEL unset pending fresh provider access, pricing and budget review. The [data guide](https://developers.openai.com/api/docs/guides/your-data) describes default abuse monitoring retention up to 30 days with exceptions even when store is false. No AI calls, purchases, SMS, calls or messages were made.
+
+Close the software gates first. Test synthetic fresh install and in-place upgrade, accounts, local data, permission denial, offline recovery, all six languages, headset and music interruption, wake and keyguard, spoof and replay, Stop and camera lifecycle on authorized devices. No 50-cycle runs, latency, CPU, RAM, battery or thermal measurements were made.
+
+Use an approved restricted runner with original keystore and password mounted from the owner vault. The current public repository cannot run the private-only signing job. Never change visibility or expose secrets to enable it. Compare the installed certificate with tools/signer.sha256 and record LAST_DISTRIBUTED_CODE. Recheck locked dependencies, build universal release and run tools/verify_release.py. Only after verified delivery and a tested backup should the owner approve an in-place update via Android's trusted installer or authorized adb install -r. Abort any certificate mismatch or downgrade. Never uninstall or clear data.
+
+---
+
+## Historical report follows
+
 # Chutki Beti · 0.1.0+1 readiness
 
 This is an engineering snapshot. No owner trial or physical device tests were run. Areas marked pending have source implementations only. A parser or widget test does not establish device behavior.

@@ -9,6 +9,9 @@ const voiceChannel = MethodChannel('chutki/actions');
 String? wakeCommand(String heard, String name) {
   final text = heard.trim();
   for (final alias in {
+    'Hey $name',
+    'Hey Chutki',
+    'मेरी प्यारी चुटकी',
     name,
     'Chutki Beti',
     'चुटकी बेटी',

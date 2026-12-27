@@ -1,6 +1,6 @@
 import 'login.dart';
 import 'voice.dart';
-import 'capture.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -36,9 +36,10 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   final messages = <(bool, String)>[];
   HttpClient? client;
   String name = defaultName,
-      lang = 'en-IN',
+      lang = 'hi-IN',
       phase = 'Sleeping',
       file = '',
+      father = '',
       user = '';
   int color = 0, epoch = 0;
   double rate = .48;
@@ -97,10 +98,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       setState(() {
         savedPrefs = data;
         lang = data['lang'] ?? lang;
+        father = data['father'] ?? '';
         user = data['user'] ?? '';
         voice = data['voice'] ?? true;
+        name = data['name'] ?? name;
         if (premium) {
-          name = data['name'] ?? name;
           color = data['color'] ?? 0;
           rate = data['rate'] ?? rate;
           if (data['photo'] != null) avatar = base64Decode(data['photo']);
@@ -118,10 +120,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         value: jsonEncode({
           ...savedPrefs,
           'lang': lang,
+          'father': father,
           'user': user,
           'voice': voice,
+          'name': name,
           if (premium) ...{
-            'name': name,
             'color': color,
             'rate': rate,
             'photo': avatar == null ? null : base64Encode(avatar!),
@@ -135,7 +138,10 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) stop();
+    if (state == AppLifecycleState.paused) {
+      stop();
+      if (settingsVisible) nav.currentState?.popUntil((route) => route.isFirst);
+    }
     if (state == AppLifecycleState.resumed) reviewWakeCommand();
   }
 
@@ -148,18 +154,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
         return;
       }
-      if (nav.currentState!.canPop() || input.text.isNotEmpty) {
-        notice('आदेश दोबारा जाँचें • $command');
-        return;
-      }
-      if (parse(command, name) != null ||
-          ledgerDraft(normalize(command, name)) != null ||
-          isStop(normalize(command, name))) {
-        await submit(command, spoken: true);
-      } else {
-        input.text = command;
-        notice('आदेश जाँचकर भेजें।');
-      }
+      await submit(command, spoken: true);
     } catch (_) {
       if (mounted) notice('Unable to review the voice command.');
     }
@@ -266,6 +261,16 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> awaitNextUtterance(int id) async {
+    if (epoch != id) return;
+    await stop();
+    if (mounted &&
+        epoch == id + 1 &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      await mic();
+    }
+  }
+
   Future<void> mic([
     ValueChanged<String>? camera,
     bool wakeOnly = false,
@@ -278,6 +283,8 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     await stop();
     if (id != epoch || !mounted) return;
     try {
+      await bridge.invokeMethod('wakeOff');
+      if (id != epoch) return;
       final ready = await initializeSpeech();
       if (id != epoch) return;
       if (!ready) {
@@ -313,7 +320,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             }
             if (rest.isEmpty) {
               setState(() => phase = 'Sleeping');
-              mic();
+              awaitNextUtterance(id);
               return;
             }
             submit(rest, spoken: true);
@@ -369,6 +376,54 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       return;
     }
     if (text.isEmpty) return;
+    if (text.length > 1500) {
+      return answer('Please shorten this request.', id, speak: false);
+    }
+    if (blockedRequest(text)) {
+      return answer(
+        'Financial actions and external links are blocked.',
+        id,
+        speak: false,
+      );
+    }
+    if (const {
+      'time',
+      'what time is it',
+      'समय बताओ',
+      'date',
+      'आज की तारीख बताओ',
+    }.contains(s)) {
+      final now = DateTime.now();
+      final date = s == 'date' || s == 'आज की तारीख बताओ';
+      return answer(
+        date
+            ? '${now.day}/${now.month}/${now.year}'
+            : '${now.hour}:${now.minute.toString().padLeft(2, '0')}',
+        id,
+      );
+    }
+    if (!spoken &&
+        const {'who is your father', 'तुम्हारे पापा कौन हैं'}.contains(s)) {
+      return answer(
+        father.isEmpty ? 'नाम तय नहीं है।' : 'मेरे पापा $father हैं।',
+        id,
+        speak: false,
+      );
+    }
+    if (spoken &&
+        !const {
+          'help',
+          'what can you do',
+          'तुम क्या कर सकती हो',
+          'free',
+          'premium',
+        }.contains(s)) {
+      return answer(
+        'Voice identity unverified. Type a local command instead.',
+        id,
+        speak: false,
+      );
+    }
     final draft = ledgerDraft(s);
     if (draft != null) {
       if (demo) {
@@ -388,14 +443,14 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     if (s == 'what can you do' || s == 'help' || s == 'तुम क्या कर सकती हो') {
       return answer(
         lang == 'hi-IN'
-            ? 'मैं सवालों के जवाब दे सकती हूँ, नक्शा खोल सकती हूँ और संदेश का ड्राफ़्ट बना सकती हूँ। हिसाब के लिए ऊपर किताब दबाएँ।'
-            : 'I can answer questions, open Maps, and prepare drafts. Tap the book for accounts. Try “maps Delhi” or “sms Hello”.',
+            ? 'मैं सवालों के जवाब दे सकती हूँ, नक्शा खोल सकती हूँ और हिसाब दिखा सकती हूँ। हिसाब के लिए ऊपर किताब दबाएँ।'
+            : 'I can answer questions, open Maps and show accounts. Tap the book for accounts. Try “maps Delhi”.',
         id,
       );
     }
     if (s == 'premium' || s == 'free') {
       return answer(
-        'Free includes speech, chat and basic phone commands. Premium trial adds custom name, photo, colors and speech speed.',
+        'Free includes speech, chat and basic phone commands. Custom names are free. Premium trial adds photo, colors and speech speed.',
         id,
       );
     }
@@ -409,38 +464,23 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       );
     }
     try {
-      if (spoken && const {'open camera', 'कैमरा खोलो'}.contains(s)) {
-        if (!await confirm(
-              'Open the visible rear camera? Photos and videos need separate commands.',
-            ) ||
-            id != epoch) {
-          return;
-        }
-        if (!await LocalAuthentication().authenticate(
-          localizedReason: 'Authorize camera access',
-          options: const AuthenticationOptions(biometricOnly: true),
-        )) {
-          return;
-        }
-        if (!mounted ||
-            id != epoch ||
-            WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed) {
-          return;
-        }
-        if (await bridge.invokeMethod<bool>('mediaSupported') != true) {
-          notice('Gallery capture requires Android 10 or newer.');
-          return;
-        }
-        if (id == epoch) {
-          await nav.currentState!.push(
-            MaterialPageRoute(builder: (_) => Capture(mic, stop)),
-          );
-        }
-        return;
+      if (action != null && !manualTools.contains(action.$1)) {
+        return answer(
+          'This action is unavailable. Use the destination app manually.',
+          id,
+          speak: false,
+        );
       }
       if (action != null) {
         final (key, arg) = action;
+        if ((key == 'navigate' || key == 'reminder') && arg.trim().isEmpty) {
+          return answer(
+            key == 'navigate'
+                ? 'Enter a destination.'
+                : 'Enter a reminder title.',
+            id,
+          );
+        }
         final args = <String, dynamic>{'text': arg};
         if (key == 'reminder') {
           if (!mounted) return;
@@ -513,7 +553,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         return;
       }
       if (token == null || token.isEmpty) {
-        notice('Settings में ईमेल या मोबाइल से लॉगिन करें।');
+        notice('Settings में ईमेल से लॉगिन करें।');
         return;
       }
       if (id != epoch ||
@@ -571,8 +611,34 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       )) {
         return;
       }
-      final vault = await Vault.open();
-      if (mounted) {
+      final session = await secure.read(key: sessionKey);
+      String? account;
+      if (session != null) {
+        final data = jsonDecode(session);
+        final subject = data['subject'];
+        if (data['origin'] != server ||
+            subject is! String ||
+            subject.isEmpty ||
+            data['until'] <= DateTime.now().millisecondsSinceEpoch) {
+          notice(
+            'Refresh your email login or disconnect to unlock the original device records.',
+          );
+          return;
+        }
+        account = '$server/$subject';
+      }
+      if (!mounted ||
+          !await confirm(
+            account == null
+                ? 'Open the original device records? These stay separate from email accounts.'
+                : 'Open this account’s local records? Disconnect to access the original device records. No data will be moved.',
+          )) {
+        return;
+      }
+      if (session != await secure.read(key: sessionKey)) return;
+      final vault = await Vault.open(account: account);
+      if (mounted &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         await nav.currentState!.push(
           MaterialPageRoute(builder: (_) => Books(vault, name, draft: draft)),
         );
@@ -629,14 +695,28 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
   }
 
+  bool settingsVisible = false;
   Future<void> settings() async {
+    if (settingsVisible) return;
     await stop();
     if (!mounted) return;
+    try {
+      if (!await LocalAuthentication().authenticate(
+            localizedReason: 'Unlock owner settings',
+          ) ||
+          !mounted) {
+        return;
+      }
+    } catch (_) {
+      notice('Device authentication required for settings.');
+      return;
+    }
     bool enabled = false;
     try {
       enabled = await bridge.invokeMethod<bool>('wakeStatus') ?? false;
     } catch (_) {}
     if (!mounted) return;
+    settingsVisible = true;
     await showModalBottomSheet<void>(
       context: page,
       isScrollControlled: true,
@@ -665,9 +745,19 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
               ),
               TextFormField(
                 initialValue: user,
-                decoration: const InputDecoration(labelText: 'Your name'),
+                decoration: const InputDecoration(
+                  labelText: 'How to address you (optional)',
+                ),
                 maxLength: 32,
                 onChanged: (v) => update(() => user = v.trim()),
+              ),
+              TextFormField(
+                initialValue: father,
+                maxLength: 32,
+                decoration: const InputDecoration(
+                  labelText: 'Father name for local replies (optional)',
+                ),
+                onChanged: (v) => update(() => father = v.trim()),
               ),
               DropdownButton<String>(
                 value: lang,
@@ -698,20 +788,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                   if (c.mounted) update(() => demo = v);
                 },
               ),
-              if (premium) ...[
-                TextFormField(
-                  initialValue: name,
-                  maxLength: 28,
-                  decoration: const InputDecoration(
-                    labelText: 'Assistant name',
-                  ),
-                  onChanged: (v) => update(
-                    () =>
-                        name = v.trim().isEmpty || v.contains(RegExp(r'[/\\]'))
-                        ? defaultName
-                        : v.trim(),
-                  ),
+              TextFormField(
+                initialValue: name,
+                maxLength: 28,
+                decoration: const InputDecoration(labelText: 'Assistant name'),
+                onChanged: (v) => update(
+                  () => name = v.trim().isEmpty || v.contains(RegExp(r'[/\\]'))
+                      ? defaultName
+                      : v.trim(),
                 ),
+              ),
+              if (premium) ...[
                 Row(
                   children: [
                     for (var i = 0; i < 3; i++)
@@ -751,7 +838,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 title: Text(
                   enabled
                       ? 'Stop background wake word'
-                      : 'Background wake word • Trial',
+                      : 'Android speech wake trial • no speaker authentication',
                 ),
                 subtitle: const Text(
                   'Android 12+ • ऑफलाइन भाषा और आवाज़ ज़रूरी हैं।',
@@ -860,12 +947,13 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.1.1+2')),
+              const Center(child: Text('Chutki Beti  ·  0.2.0+3')),
             ],
           );
         },
       ),
     );
+    settingsVisible = false;
   }
 
   @override
@@ -945,7 +1033,13 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              const Text('How can I help today?'),
+                              const Text(
+                                'Local tools work offline • AI chat requires login',
+                              ),
+                              TextButton(
+                                onPressed: settings,
+                                child: const Text('Choose names and language'),
+                              ),
                               const SizedBox(height: 24),
                               ActionChip(
                                 label: const Text('What can you do?'),
@@ -1012,7 +1106,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                     ),
                   ),
                   if (phase != 'Sleeping')
-                    TextButton(onPressed: stop, child: const Text('Stop')),
+                    TextButton(
+                      onPressed: () async {
+                        await stop();
+                        try {
+                          await bridge.invokeMethod('wakeOff');
+                        } catch (_) {
+                          notice('Check the wake notification and tap Stop.');
+                        }
+                      },
+                      child: const Text('Stop'),
+                    ),
                 ],
               ),
               Padding(

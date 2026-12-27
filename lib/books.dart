@@ -4,6 +4,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'domain.dart';
 import 'vault.dart';
+import 'memory.dart';
 
 typedef RecordMap = Map<String, dynamic>;
 
@@ -35,7 +36,32 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
         });
       }
     }
-    reload();
+    if (draft == null) {
+      startSection();
+    } else {
+      reload();
+    }
+  }
+
+  void memory() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => Memory(widget.vault)),
+    );
+  }
+
+  Future<void> startSection() async {
+    try {
+      final prefs = await widget.vault.read('Learning');
+      if (!mounted || locked || prefs.isEmpty) return;
+      final section = prefs.single['shortcut'];
+      if (section == shortcuts[1]) memory();
+      if (section == shortcuts[2]) setState(() => book = 'Invoices');
+    } catch (_) {
+      if (mounted) info('Preference unavailable');
+    } finally {
+      if (mounted && !locked) await reload();
+    }
   }
 
   @override
@@ -342,7 +368,16 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
           },
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Private records')),
+      appBar: AppBar(
+        title: const Text('Private records'),
+        actions: [
+          IconButton(
+            tooltip: 'Diary and learning memory',
+            onPressed: memory,
+            icon: const Icon(Icons.menu_book),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => edit(),
         child: const Icon(Icons.add),

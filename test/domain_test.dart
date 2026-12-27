@@ -2,6 +2,29 @@ import 'package:chutki_beti/domain.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('manual actions exclude all send and call routes', () {
+    for (final key in [
+      'dial',
+      'sms',
+      'whatsapp',
+      'email',
+      'research',
+      'unknown',
+    ]) {
+      expect(manualTools.contains(key), false);
+    }
+    for (final text in [
+      'maps Phone Pe',
+      'music U.P.I',
+      'paytm://test',
+      'बैंक खोलो',
+      'maps google pay',
+      'maps https://example.org',
+    ]) {
+      expect(blockedRequest(text), isTrue);
+    }
+    expect(blockedRequest('maps Delhi'), isFalse);
+  });
   test('draft punctuation and localized commands', () {
     expect(parse("navigate Delhi", "Mira"), ("navigate", "Delhi"));
     expect(parse("research Spotify", "Mira"), ("research", "Spotify"));

@@ -96,9 +96,14 @@ void main() {
           (w.decoration as BoxDecoration).image != null,
     );
     expect(background, findsOneWidget);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => true,
+    );
     await t.tap(find.byTooltip('Settings'));
     await t.pump();
     await t.pumpAndSettle();
+    expect(find.text('Assistant name'), findsOneWidget);
     final remove = find.text('Remove background photo');
     await t.pumpAndSettle();
     await t.tap(remove);

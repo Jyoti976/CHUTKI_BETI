@@ -8,7 +8,22 @@ const secure = FlutterSecureStorage(
   aOptions: AndroidOptions(encryptedSharedPreferences: true),
 );
 
+const shortcuts = ['हिसाब • Accounts', 'याद रखना • Diary', 'Invoices'];
+
 class Vault {
+  Future<void> prefer(String? value) async {
+    if (value != null && !shortcuts.contains(value)) throw ArgumentError();
+    final previous = await read('Learning');
+    if (value == null) {
+      if (previous.isNotEmpty) await remove('Learning', previous.single['id']);
+    } else {
+      await save('Learning', {
+        if (previous.isNotEmpty) 'id': previous.single['id'],
+        'shortcut': value,
+      });
+    }
+  }
+
   final cipher = AesGcm.with256bits();
   final Database db;
   final SecretKey key;
@@ -17,9 +32,13 @@ class Vault {
       db.execute('CREATE INDEX entries_book ON entries(book, id)');
   static const schema =
       'CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT NOT NULL, payload BLOB NOT NULL)';
-  static Future<Vault> open() async {
+  static Future<Vault> open({String? account}) async {
+    final suffix = account == null
+        ? ''
+        : '-${base64UrlEncode((await Sha256().hash(utf8.encode(account))).bytes)}';
+    final keyName = 'ledger-key$suffix';
     final db = await openDatabase(
-      'chutki.db',
+      'chutki$suffix.db',
       version: 2,
       onCreate: (db, v) async {
         await db.execute(schema);
@@ -32,7 +51,7 @@ class Vault {
         await indexBooks(db);
       },
     );
-    var value = await secure.read(key: 'ledger-key');
+    var value = await secure.read(key: keyName);
     if (value == null) {
       if ((await db.query('entries', limit: 1)).isNotEmpty) {
         throw StateError('Key unavailable');
@@ -40,7 +59,7 @@ class Vault {
       value = base64Encode(
         await (await AesGcm.with256bits().newSecretKey()).extractBytes(),
       );
-      await secure.write(key: 'ledger-key', value: value);
+      await secure.write(key: keyName, value: value);
     }
     return Vault(db, SecretKey(base64Decode(value)));
   }

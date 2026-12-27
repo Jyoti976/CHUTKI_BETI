@@ -27,6 +27,7 @@ jobs:
           node-version: 24
       - run: node backend/test.mjs
       - run: node backend/auth-test.mjs
+      - run: node backend/email-only-test.mjs
       - run: python3 test/migration.py
       - uses: actions/setup-java@v4
         with:
@@ -35,12 +36,14 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.32.8
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - run: python3 tools/voice_assets.py
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: sudo apt-get install -y libsqlite3-dev
       - run: flutter test
       - run: flutter build apk --debug
+      - run: cd android && ./gradlew :app:lintDebug
   trial:
     needs: check
     if: inputs.signed && github.ref == 'refs/heads/main' && github.event.repository.private
@@ -57,10 +60,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.32.8
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - run: python3 tools/voice_assets.py
       - run: flutter pub get --enforce-lockfile
       - name: Build and check signer
         env:
+          LAST_DISTRIBUTED_CODE: ${{ vars.LAST_DISTRIBUTED_CODE }}
           STORE_B64: ${{ secrets.TRIAL_STORE_B64 }}
           TRIAL_PASSWORD: ${{ secrets.TRIAL_PASSWORD }}
           EXPECTED: ${{ vars.CERT_SHA256 }}
@@ -80,9 +85,11 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/cert"
           test "$(awk '/^Signer #1 certificate SHA-256 digest:/{print $NF}' "$RUNNER_TEMP/cert")" = "$EXPECTED"
+          unset TRIAL_PASSWORD
+          python3 tools/verify_release.py
       - uses: actions/upload-artifact@v4
         with:
           name: Chutki-Beti-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: verified/
           retention-days: 7
           if-no-files-found: error

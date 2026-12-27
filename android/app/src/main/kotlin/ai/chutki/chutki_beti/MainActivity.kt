@@ -66,12 +66,12 @@ class MainActivity : FlutterFragmentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         MethodChannel(engine.dartExecutor.binaryMessenger, "chutki/actions").setMethodCallHandler { call, result ->
             if(call.method=="cancelVoice"){voice.cancel();result.success(true);return@setMethodCallHandler}
+            if(call.method=="wakeOff"){WakeService.active?.finishWake();result.success(true);return@setMethodCallHandler}
             val arg = call.argument<String>("text").orEmpty()
             try {
                 check(!getSystemService(KeyguardManager::class.java).isDeviceLocked)
                 if(call.method=="takeCommand"){result.success(WakeService.active?.takeCommand());return@setMethodCallHandler}
                 if(call.method=="wakeStatus"){result.success(WakeService.active!=null);return@setMethodCallHandler}
-                if(call.method=="wakeOff"){WakeService.active?.finishWake();result.success(true);return@setMethodCallHandler}
                 if(call.method=="wakeOn"){setupWake(arg,call.argument<String>("name").orEmpty(),result);return@setMethodCallHandler}
                 if(call.method=="playVoice"){voice.play(arg);result.success(true);return@setMethodCallHandler}
                 if(call.method=="sampleVoice"){voice.sample(result);return@setMethodCallHandler}
@@ -104,29 +104,21 @@ class MainActivity : FlutterFragmentActivity() {
                     }.start()
                     return@setMethodCallHandler
                 }
+                require(ToolPolicy.allowed(call.method,arg))
                 val intent = when (call.method) {
                     "settings" -> Intent(Settings.ACTION_SETTINGS)
                     "permissions" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-                    "home" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                     "contacts" -> Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)
-                    "dial" -> {
-                        require(Regex("[+]?[0-9]{3,15}").matches(arg))
-                        Intent(Intent.ACTION_DIAL, Uri.fromParts("tel",arg,null))
-                    }
                     "calendar" -> Intent(Intent.ACTION_VIEW,CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build())
                     "reminder" -> Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI).apply {
                         putExtra(CalendarContract.Events.TITLE,arg)
                         putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,call.argument<Long>("when")!!)
                     }
-                    "research" -> Intent(Intent.ACTION_VIEW,Uri.parse("market://search?q="+Uri.encode(arg)+"&c=apps")).setPackage("com.android.vending")
                     "navigate" -> Intent(Intent.ACTION_VIEW,Uri.parse("google.navigation:q="+Uri.encode(arg))).setPackage("com.google.android.apps.maps")
                     "maps" -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="+Uri.encode(arg))).setPackage("com.google.android.apps.maps")
                     "music" -> Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:"+Uri.encode(arg))).setPackage("com.spotify.music")
                     "facebook","instagram" -> packageManager.getLaunchIntentForPackage(
                         if (call.method=="facebook") "com.facebook.katana" else "com.instagram.android")!!
-                    "whatsapp" -> Intent(Intent.ACTION_SEND).setType("text/plain").setPackage("com.whatsapp").putExtra(Intent.EXTRA_TEXT,arg)
-                    "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body",arg)
-                    "email" -> Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:?body="+Uri.encode(arg)))
                     "files" -> Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                     "save" -> {
                         check(pending==null)
@@ -135,15 +127,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     else -> throw IllegalArgumentException()
                 }
-                // Never pass a private draft to an arbitrary URI handler.
-                val approved = when(call.method) {
-                    "contacts" -> listOf("com.google.android.contacts","com.android.contacts","com.samsung.android.app.contacts")
-                    "calendar","reminder" -> listOf("com.google.android.calendar","com.android.calendar","com.samsung.android.calendar")
-                    "dial" -> listOf("com.google.android.dialer","com.android.dialer","com.samsung.android.dialer")
-                    "sms" -> listOf("com.google.android.apps.messaging","com.android.mms","com.samsung.android.messaging")
-                    "email" -> listOf("com.google.android.gm","com.microsoft.office.outlook","com.samsung.android.email.provider")
-                    else -> emptyList()
-                }
+                val approved = ToolPolicy.handlers(call.method)
                 if(approved.isNotEmpty()){
                     val selected=approved.firstOrNull { pkg ->
                         Intent(intent).setPackage(pkg).resolveActivity(packageManager)!=null
@@ -156,6 +140,12 @@ class MainActivity : FlutterFragmentActivity() {
                     pending=result
                     folder=arg
                 } else {
+                    val target = intent.resolveActivity(packageManager) ?: throw IllegalStateException()
+                    if(approved.isNotEmpty()) check(target.packageName in approved && target.packageName == intent.`package`)
+                    else check(call.method in setOf("settings","permissions") &&
+                        (packageManager.getApplicationInfo(target.packageName,0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0)
+                    intent.component = target
+                    check(!getSystemService(KeyguardManager::class.java).isDeviceLocked)
                     startActivity(intent)
                     result.success(true)
                 }

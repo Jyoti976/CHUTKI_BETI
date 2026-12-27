@@ -193,3 +193,33 @@ Map<String, dynamic>? ledgerDraft(String s) {
   }
   return null;
 }
+
+const manualTools = {
+  'maps',
+  'navigate',
+  'contacts',
+  'calendar',
+  'reminder',
+  'music',
+  'facebook',
+  'instagram',
+  'settings',
+  'files',
+};
+
+bool blockedRequest(String text) {
+  if (RegExp(
+    r'[\x00-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]|://|www\.|[a-z]+:',
+    caseSensitive: false,
+  ).hasMatch(text)) {
+    return true;
+  }
+  final compact = text.toLowerCase().replaceAll(RegExp(r'[\s._/-]'), '');
+  return RegExp(
+        'upi|paytm|phonepe|gpay|googlepay|payment|wallet|bank|transfer|invest|trading|broker|bitcoin|भुगतान|बैंक|पैसेभेज|पेमेंट|ବ୍ୟାଙ୍କ|ব্যাংক|வங்கி|బ్యాంకు',
+      ).hasMatch(compact) ||
+      RegExp(
+        r'\b(pay|trade|send money)\b',
+        caseSensitive: false,
+      ).hasMatch(text);
+}

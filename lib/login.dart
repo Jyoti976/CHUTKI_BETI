@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'vault.dart';
 
@@ -20,6 +21,19 @@ class OnlineLogin {
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final req = await http.postUrl(uri.resolve('/auth/$op'));
+      if (op == 'send' || op == 'verify') {
+        const key = 'otp.install.v1';
+        var device = await secure.read(key: key);
+        if (device == null) {
+          final random = Random.secure();
+          device = List.generate(
+            16,
+            (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+          ).join();
+          await secure.write(key: key, value: device);
+        }
+        req.headers.set('X-Install-Id', device);
+      }
       req.followRedirects = false;
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(data));
@@ -41,6 +55,7 @@ class OnlineLogin {
     await secure.write(
       key: sessionKey,
       value: jsonEncode({
+        'subject': response['subject'],
         'access': access,
         'refresh': refresh,
         'origin': origin,
@@ -68,6 +83,8 @@ class OnlineLogin {
   Future<String?> renew(String raw, String refresh) async {
     final data = await call('refresh', {'refresh': refresh});
     if (await secure.read(key: sessionKey) != raw) return null;
+    final old = jsonDecode(raw)['subject'];
+    if (old != null && old != data['subject']) throw 401;
     return save(data);
   }
 
@@ -138,12 +155,8 @@ class _LoginPanelState extends State<LoginPanel> {
         await secure.write(key: 'token', value: value);
         saved = true;
       } else if (contact == null) {
-        final id = value.contains('@')
-            ? value.toLowerCase()
-            : value.replaceAll(RegExp(r'[ ()-]'), '');
-        if (!RegExp(
-          r'^(?:[^\s@]+@[^\s@]+\.[^\s@]+|\+[1-9]\d{7,14})$',
-        ).hasMatch(id)) {
+        final id = value.toLowerCase();
+        if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(id)) {
           throw 400;
         }
         await widget.login.call('send', {'contact': id});
@@ -160,8 +173,7 @@ class _LoginPanelState extends State<LoginPanel> {
       if (mounted) field.clear();
     } catch (e) {
       error = switch (e) {
-        400 =>
-          contact == null ? 'ईमेल या देश कोड सहित नंबर जाँचें।' : 'OTP जाँचें।',
+        400 => contact == null ? 'ईमेल जाँचें।' : 'OTP जाँचें।',
         401 => 'OTP गलत है, समाप्त हुआ या खाता अधिकृत नहीं है।',
         429 => 'कुछ देर बाद फिर कोशिश करें।',
         501 => 'SMS अभी उपलब्ध नहीं है। ईमेल चुनें।',
@@ -226,13 +238,13 @@ class _LoginPanelState extends State<LoginPanel> {
           enableSuggestions: false,
           keyboardType: contact != null
               ? TextInputType.number
-              : TextInputType.text,
+              : TextInputType.emailAddress,
           obscureText: legacy || contact != null,
           decoration: InputDecoration(
             labelText: legacy
                 ? 'Trial access token'
                 : contact == null
-                ? 'Email or mobile (+91…)'
+                ? 'Email'
                 : 'OTP',
           ),
           onSubmitted: (_) => submit(),
@@ -261,7 +273,7 @@ class _LoginPanelState extends State<LoginPanel> {
             contact != null
                 ? 'Change / resend'
                 : legacy
-                ? 'Email or mobile'
+                ? 'Email'
                 : 'Existing trial access',
           ),
         ),

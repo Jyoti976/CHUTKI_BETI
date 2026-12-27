@@ -14,6 +14,21 @@ void main() {
     await Vault.indexBooks(db);
     vault = Vault(db, await AesGcm.with256bits().newSecretKey());
   });
+  test('learning reset preserves diary and accounts', () async {
+    await vault.save('Diary', {'text': 'private fixture'});
+    await vault.save('Personal', {'Amount': '2'});
+    await vault.prefer(shortcuts.first);
+    await vault.prefer(shortcuts.last);
+    expect((await vault.read('Learning')).single['shortcut'], shortcuts.last);
+    await expectLater(
+      vault.prefer('send without confirmation'),
+      throwsArgumentError,
+    );
+    await vault.prefer(null);
+    expect(await vault.read('Learning'), isEmpty);
+    expect((await vault.read('Diary')).single['text'], 'private fixture');
+    expect((await vault.read('Personal')).single['Amount'], '2');
+  });
   tearDown(() async => db.close());
   test('separate encrypted rows, correction and deletion', () async {
     for (final b in ['Personal', 'Business']) {

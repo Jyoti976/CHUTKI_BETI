@@ -5,7 +5,7 @@ import 'package:chutki_beti/login.dart';
 import 'package:chutki_beti/vault.dart';
 
 void main() {
-  for (final id in ['owner@example.org', '+919876543210']) {
+  for (final id in ['owner@example.org']) {
     testWidgets('Only verified $id gets a persistent session', (t) async {
       FlutterSecureStorage.setMockInitialValues({});
       final login = OnlineLogin(
@@ -43,6 +43,23 @@ void main() {
       expect(await login.token(), 'test-access');
     });
   }
+  testWidgets('phone input never reaches provider', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    var calls = 0;
+    final login = OnlineLogin(
+      'https://test.invalid',
+      mock: (op, data) async {
+        calls++;
+        return {};
+      },
+    );
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: LoginPanel(login))));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '+919876543210');
+    await t.tap(find.text('Send OTP'));
+    await t.pumpAndSettle();
+    expect(calls, 0);
+  });
   test('session can refresh without another OTP', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final login = OnlineLogin(

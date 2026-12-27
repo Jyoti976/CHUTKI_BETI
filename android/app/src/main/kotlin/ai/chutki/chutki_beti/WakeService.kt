@@ -185,7 +185,7 @@ class WakeService : Service() {
                 return
             }
             "sleep","stop","cancel","सो जाओ","चुप हो जाओ","बंद करो","रुको","रुक जाओ","रद्द करो","থামো","ରୁହ","ఆపు","நிறுத்து" -> speaker?.stop()
-            "" -> {
+            "","जाग जाओ","wake up" -> {
                 until=now+16000
                 say(when(locale.language) {
                     "hi" -> "जी, बोलिए।"
