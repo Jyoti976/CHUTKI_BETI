@@ -33,7 +33,7 @@ class MainActivity : FlutterFragmentActivity() {
     private fun setupWake(lang:String,name:String,result:MethodChannel.Result) {
         val needed = mutableListOf(android.Manifest.permission.RECORD_AUDIO)
         if(android.os.Build.VERSION.SDK_INT>=33) needed.add(android.Manifest.permission.POST_NOTIFICATIONS)
-        val missing = needed.filter { checkSelfPermission(it)!=0 }
+        val missing = needed.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         if(missing.isEmpty() || android.os.Build.VERSION.SDK_INT<31){
             result.success(enableWake(lang,name))
             return
