@@ -5,7 +5,11 @@ import {createAuth} from './auth.mjs';
 const email='owner@example.org',phone='+919876543210';
 const env={AUTH_URL:'https://example.supabase.co',AUTH_PUBLISHABLE_KEY:'sb_publishable_fake',AUTH_CONTACTS:email+','+phone};
 let sent=false;
-const auth=createAuth(env,async()=>true,async()=>{if(sent)return false;sent=true;return true;});
+const revoked=new Set();
+const auth=createAuth(env,async key=>{
+ if(key.startsWith('revoked:'))revoked.add(key);
+ return true;
+},async()=>{if(sent)return false;sent=true;return true;},key=>revoked.has(key));
 const user={id:'fixture',email,email_confirmed_at:'2026-01-01'};
 let used=false,calls=0;
 global.fetch=async(url,options)=>{
@@ -66,3 +70,11 @@ assert.equal((await request('refresh',{refresh:'fixture'})).status,503);
 assert.equal((await request('logout',{access:'fixture'})).status,200);
 assert.equal(loggedOut,true);
 console.log('Mock expiry, network failure and logout passed');
+
+user.email_confirmed_at='2026-01-01';
+global.fetch=async url=>url.endsWith('/user')?Response.json(user):new Response(null,{status:204});
+assert.equal(await auth.authorized('eyJfake.body.sig'),true);
+assert.equal((await request('logout',{access:'eyJfake.body.sig'})).status,200);
+assert.equal(await auth.authorized('eyJfake.body.sig'),false);
+assert.equal(await auth.authorized('eyJother.body.sig'),true);
+console.log('Revoked bearer denied despite successful provider user lookup');

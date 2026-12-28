@@ -2,7 +2,7 @@ package ai.chutki.chutki_beti
 
 object WakeWords {
     fun parse(heard: String, name: String, awake: Boolean): String? {
-        val names = setOf(name,"hey $name","hey chutki","मेरी प्यारी चुटकी","चुटकी","चुटकी बेटी","chutki","chutki beti","ଚୁଟକି","চুটকি","சுட்கி","చుట్కీ")
+        val names = setOf(name,"hey $name","hey chutki","hey chutki beti","मेरी प्यारी चुटकी","चुटकी","चुटकी बेटी","chutki","chutki beti","ଚୁଟକି","চুটকি","சுட்கி","చుట్కీ")
             .filter { it.isNotBlank() }.sortedByDescending { it.length }
         var rest = heard.trim()
         var called = false

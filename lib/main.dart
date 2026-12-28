@@ -1,6 +1,7 @@
 import 'login.dart';
 import 'voice.dart';
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -100,6 +101,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         lang = data['lang'] ?? lang;
         father = data['father'] ?? '';
         user = data['user'] ?? '';
+        selectedVoice = data['ttsVoice'];
         voice = data['voice'] ?? true;
         name = data['name'] ?? name;
         if (premium) {
@@ -123,6 +125,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           'father': father,
           'user': user,
           'voice': voice,
+          'ttsVoice': selectedVoice,
           'name': name,
           if (premium) ...{
             'color': color,
@@ -193,8 +196,19 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     if (voice && speak) {
       setState(() => phase = 'Speaking');
       try {
+        if (await bridge.invokeMethod<bool>('audioIdle') != true ||
+            epoch != id) {
+          if (mounted && epoch == id) setState(() => phase = 'Sleeping');
+          return;
+        }
         await tts.awaitSpeakCompletion(true);
-        await tts.setLanguage(lang);
+        if (await tts.setLanguage(lang) != 1) {
+          throw StateError('Language unavailable');
+        }
+        if (selectedVoice != null &&
+            await tts.setVoice({'name': selectedVoice!, 'locale': lang}) != 1) {
+          throw StateError('Voice unavailable');
+        }
         await tts.setSpeechRate(rate);
         if (epoch == id) {
           await tts.speak(text).timeout(const Duration(seconds: 50));
@@ -267,7 +281,19 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     if (mounted &&
         epoch == id + 1 &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      await mic();
+      await answer(switch (lang) {
+        'hi-IN' => 'जी, बोलिए।',
+        'or-IN' => 'ହଁ, କୁହନ୍ତୁ।',
+        'bn-IN' => 'হ্যাঁ, বলুন।',
+        'ta-IN' => 'சொல்லுங்கள்',
+        'te-IN' => 'చెప్పండి',
+        _ => 'Yes, I’m listening.',
+      }, id + 1);
+      if (mounted &&
+          epoch == id + 1 &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        await mic();
+      }
     }
   }
 
@@ -285,10 +311,27 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     try {
       await bridge.invokeMethod('wakeOff');
       if (id != epoch) return;
+      if (await bridge.invokeMethod<bool>('audioIdle') != true) {
+        if (id == epoch) notice('पहले संगीत या कॉल रोकें।');
+        return;
+      }
+      if (id != epoch) return;
       final ready = await initializeSpeech();
       if (id != epoch) return;
       if (!ready) {
         notice('Allow Microphone in Android permissions and try again.');
+        return;
+      }
+      final locales = await speech.locales();
+      if (id != epoch || !mounted) return;
+      final matches = locales.where(
+        (l) =>
+            l.localeId.replaceAll('_', '-').toLowerCase() == lang.toLowerCase(),
+      );
+      if (locales.isNotEmpty && matches.isEmpty) {
+        notice(
+          'Android speech recognition does not list $lang. Check language packs or choose a different language.',
+        );
         return;
       }
       setState(() {
@@ -296,7 +339,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         wake = wakeOnly;
       });
       await speech.listen(
-        localeId: lang,
+        localeId: matches.isEmpty ? lang : matches.first.localeId,
         listenFor: const Duration(seconds: 25),
         onResult: (r) {
           if (epoch != id) return;
@@ -318,7 +361,8 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
               stop();
               return;
             }
-            if (rest.isEmpty) {
+            if (rest.isEmpty ||
+                const {'जाग जाओ', 'wake up'}.contains(rest.toLowerCase())) {
               setState(() => phase = 'Sleeping');
               awaitNextUtterance(id);
               return;
@@ -401,6 +445,15 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             : '${now.hour}:${now.minute.toString().padLeft(2, '0')}',
         id,
       );
+    }
+    if (const {'battery', 'battery level', 'बैटरी कितनी है'}.contains(s)) {
+      try {
+        final charge = await bridge.invokeMethod<int>('battery');
+        if (charge != null && charge >= 0 && charge <= 100) {
+          return answer('$charge%', id);
+        }
+      } catch (_) {}
+      return answer('बैटरी की जानकारी नहीं मिली।', id, speak: false);
     }
     if (!spoken &&
         const {'who is your father', 'तुम्हारे पापा कौन हैं'}.contains(s)) {
@@ -600,7 +653,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> books([RecordMap? draft]) async {
+  Future<void> chooseBackup() async {
+    if (busy || demo) return;
+    try {
+      final bytes = await bridge.invokeMethod<Uint8List>('importDiary');
+      if (mounted && bytes != null) await books(null, bytes);
+    } catch (_) {
+      notice('Unable to open diary backup.');
+    }
+  }
+
+  Future<void> books([RecordMap? draft, Uint8List? backup]) async {
     if (busy || demo) return;
     busy = true;
     await stop();
@@ -613,6 +676,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       }
       final session = await secure.read(key: sessionKey);
       String? account;
+      DateTime? expires;
       if (session != null) {
         final data = jsonDecode(session);
         final subject = data['subject'];
@@ -625,6 +689,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           );
           return;
         }
+        expires = DateTime.fromMillisecondsSinceEpoch(data['until']);
         account = '$server/$subject';
       }
       if (!mounted ||
@@ -637,10 +702,37 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       }
       if (session != await secure.read(key: sessionKey)) return;
       final vault = await Vault.open(account: account);
+      if (backup != null) {
+        try {
+          final entries = await vault.reviewDiary(backup);
+          if (!mounted ||
+              !await confirm(
+                'Restore ${entries.length} entries into an empty diary? Existing records cannot be overwritten.',
+              )) {
+            return;
+          }
+          if (session != await secure.read(key: sessionKey) ||
+              !mounted ||
+              WidgetsBinding.instance.lifecycleState !=
+                  AppLifecycleState.resumed ||
+              (expires?.isBefore(DateTime.now()) ?? false)) {
+            return;
+          }
+          await vault.restoreDiary(backup);
+          notice('Diary restored.');
+        } catch (_) {
+          notice(
+            'Restore failed. Check the profile, original key, file and empty diary.',
+          );
+        }
+        return;
+      }
       if (mounted &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         await nav.currentState!.push(
-          MaterialPageRoute(builder: (_) => Books(vault, name, draft: draft)),
+          MaterialPageRoute(
+            builder: (_) => Books(vault, name, draft: draft, expires: expires),
+          ),
         );
       }
     } catch (_) {
@@ -695,6 +787,53 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
   }
 
+  String? selectedVoice;
+  Future<void> chooseVoice(BuildContext c, StateSetter refresh) async {
+    final locale = lang;
+    try {
+      final raw = await tts.getVoices as List;
+      final voices = raw
+          .whereType<Map>()
+          .where((v) => v['locale'] == locale && v['name'] is String)
+          .toList();
+      if (!c.mounted || lang != locale) return;
+      final choice = await showDialog<String>(
+        context: c,
+        builder: (dialog) => SimpleDialog(
+          title: Text('Android TTS • $locale'),
+          children: [
+            if (voices.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No matching voice reported by this engine.'),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, ''),
+              child: const Text('Use system default'),
+            ),
+            for (final item in voices)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, item['name']),
+                child: Text(
+                  "${item['name']} • ${item['network_required'] == '0' ? 'offline capable' : 'network may be needed'}",
+                ),
+              ),
+          ],
+        ),
+      );
+      if (choice == null || !c.mounted || locale != lang) return;
+      setState(() => selectedVoice = choice.isEmpty ? null : choice);
+      refresh(() {});
+      await persist();
+    } catch (_) {
+      if (c.mounted) {
+        ScaffoldMessenger.of(c).showSnackBar(
+          const SnackBar(content: Text('Android voices unavailable')),
+        );
+      }
+    }
+  }
+
   bool settingsVisible = false;
   Future<void> settings() async {
     if (settingsVisible) return;
@@ -717,6 +856,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     } catch (_) {}
     if (!mounted) return;
     settingsVisible = true;
+    final timeout = Timer(const Duration(minutes: 3), () {
+      if (mounted && settingsVisible) {
+        nav.currentState?.popUntil((route) => route.isFirst);
+      }
+    });
     await showModalBottomSheet<void>(
       context: page,
       isScrollControlled: true,
@@ -766,12 +910,20 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                   for (final e in languages.entries)
                     DropdownMenuItem(value: e.value, child: Text(e.key)),
                 ],
-                onChanged: (v) => update(() => lang = v!),
+                onChanged: (v) => update(() {
+                  lang = v!;
+                  selectedVoice = null;
+                }),
               ),
               SwitchListTile(
                 title: const Text('Speak replies'),
                 value: voice,
                 onChanged: (v) => update(() => voice = v),
+              ),
+              ListTile(
+                title: const Text('Android voice'),
+                subtitle: Text(selectedVoice ?? 'System default'),
+                onTap: () => chooseVoice(c, refresh),
               ),
               SwitchListTile(
                 title: const Text('Demo mode'),
@@ -935,7 +1087,29 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                         }
                       },
               ),
-              if (server.isNotEmpty) const LoginPanel(OnlineLogin(server)),
+              ListTile(
+                title: const Text('Restore encrypted diary'),
+                subtitle: const Text('Same installation and profile only'),
+                onTap: demo
+                    ? null
+                    : () {
+                        Navigator.pop(c);
+                        chooseBackup();
+                      },
+              ),
+              if (server.isNotEmpty)
+                LoginPanel(
+                  const OnlineLogin(server),
+                  onSessionChanged: () {
+                    if (!mounted) return;
+                    stop();
+                    setState(() {
+                      messages.clear();
+                      file = '';
+                      input.clear();
+                    });
+                  },
+                ),
               TextButton(
                 onPressed: () async {
                   setState(() {
@@ -953,6 +1127,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         },
       ),
     );
+    timeout.cancel();
     settingsVisible = false;
   }
 

@@ -1,10 +1,25 @@
 """Verify the private universal upgrade before publishing any files."""
 from pathlib import Path
+import struct
 import hashlib, os, re, shutil, subprocess, zipfile
 
 def require(ok, reason):
     if not ok:
         raise SystemExit(reason)
+
+def verify_elf64(data):
+    require(data[:6]==b'\x7fELF\x02\x01','Expected little-endian ELF64')
+    offset=struct.unpack_from('<Q',data,32)[0]
+    size,count=struct.unpack_from('<HH',data,54)
+    require(size>=56 and offset+size*count<=len(data),'Invalid program headers')
+    loads=0
+    for pos in range(offset,offset+size*count,size):
+        kind,flags,start,address,physical,length,memory,align=struct.unpack_from('<IIQQQQQQ',data,pos)
+        if kind==1:
+            loads+=1
+            require(align>=16384 and align&(align-1)==0 and
+                    (start-address)%16384==0,'Incompatible 16 KB LOAD alignment')
+    require(loads>0,'Missing LOAD segment')
 
 def verify():
     apk=Path('build/app/outputs/flutter-apk/app-release.apk')
@@ -14,6 +29,7 @@ def verify():
     tools=Path(os.environ['ANDROID_HOME'])/'build-tools'/'35.0.0'
     def run(tool,*args):
         return subprocess.check_output([tools/tool,*args,apk],text=True)
+    run('zipalign','-c','-P','16','4')
     certs=run('apksigner','verify','--print-certs')
     fingerprints=re.findall(r'^Signer #\d+ certificate SHA-256 digest: (\w+)$',certs,re.M)
     require(fingerprints==[Path('tools/signer.sha256').read_text().strip()],'Wrong signer')
@@ -22,10 +38,20 @@ def verify():
         require(field in data,'Unexpected Android metadata')
     target=int(re.search(r"targetSdkVersion:'(\d+)'",data)[1])
     require(target>=36,'Unexpected target SDK')
+    permissions=set(re.findall(r"uses-permission(?:-sdk-23)?: name='([^']+)'",run('aapt','dump','permissions')))
+    forbidden={'SEND_SMS','CALL_PHONE','REQUEST_INSTALL_PACKAGES','QUERY_ALL_PACKAGES',
+               'BIND_ACCESSIBILITY_SERVICE','READ_SMS','READ_CONTACTS','CAMERA','MANAGE_EXTERNAL_STORAGE',
+               'WRITE_SETTINGS','READ_EXTERNAL_STORAGE','WRITE_EXTERNAL_STORAGE'}
+    require('android.permission.RECORD_AUDIO' in permissions,'Missing microphone declaration')
+    require(permissions.isdisjoint({'android.permission.'+p for p in forbidden}),'Unexpected merged permissions')
     with zipfile.ZipFile(apk) as archive:
+        require(len(archive.namelist())==len(set(archive.namelist())),'Duplicate APK entries')
+        for path in archive.namelist():
+            if path.startswith(('lib/arm64-v8a/','lib/x86_64/')) and path.endswith('.so'):
+                verify_elf64(archive.read(path))
         require(archive.testzip() is None,'Corrupt APK')
         for abi in ['arm64-v8a','armeabi-v7a','x86_64']:
-            for lib in ['libapp.so','libflutter.so','libsherpa-onnx-jni.so']:
+            for lib in ['libapp.so','libflutter.so','libsherpa-onnx-jni.so','libonnxruntime.so']:
                 require(archive.getinfo(f'lib/{abi}/{lib}').file_size>0,'Missing runtime')
     dest=Path('verified')/f'Chutki_Beti_{version}_release.apk'
     dest.parent.mkdir()

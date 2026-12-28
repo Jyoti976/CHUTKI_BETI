@@ -91,23 +91,79 @@ class Vault {
   }
 
   Future<void> save(String book, Map<String, dynamic> data) async {
+    await db.transaction((tx) => _write(tx, book, data));
+  }
+
+  Future<void> _write(
+    Transaction tx,
+    String book,
+    Map<String, dynamic> data,
+  ) async {
+    final id =
+        data['id'] ??
+        await tx.insert('entries', {'book': book, 'payload': Uint8List(1)});
+    final box = await cipher.encrypt(
+      utf8.encode(jsonEncode(data)),
+      secretKey: key,
+      aad: utf8.encode('$book/$id'),
+    );
+    if (await tx.update(
+          'entries',
+          {'payload': Uint8List.fromList(box.concatenation())},
+          where: 'id=? AND book=?',
+          whereArgs: [id, book],
+        ) !=
+        1) {
+      throw StateError('Record changed');
+    }
+  }
+
+  static const backupLimit = 4194304;
+  static final _diaryDomain = utf8.encode('ai.chutki.diary.v1');
+  Future<Uint8List> exportDiary() async {
+    final notes = await read('Diary');
+    if (notes.isEmpty) throw StateError('Empty diary');
+    final bytes = utf8.encode(jsonEncode(notes.map((e) => e['text']).toList()));
+    if (bytes.length + 28 > backupLimit) throw StateError('Diary too large');
+    final box = await cipher.encrypt(bytes, secretKey: key, aad: _diaryDomain);
+    return Uint8List.fromList(box.concatenation());
+  }
+
+  Future<List<String>> reviewDiary(Uint8List data) async {
+    if (data.length < 29 || data.length > backupLimit) {
+      throw const FormatException();
+    }
+    final box = SecretBox.fromConcatenation(
+      data,
+      nonceLength: 12,
+      macLength: 16,
+    );
+    final bytes = await cipher.decrypt(box, secretKey: key, aad: _diaryDomain);
+    final values = jsonDecode(utf8.decode(bytes)) as List;
+    if (values.isEmpty ||
+        values.any(
+          (v) => v is! String || v.trim().isEmpty || v.length > 32000,
+        )) {
+      throw const FormatException();
+    }
+    return List<String>.unmodifiable(values.cast<String>());
+  }
+
+  // Refuse to overwrite or merge existing private entries.
+  Future<void> restoreDiary(Uint8List data) async {
+    final notes = await reviewDiary(data);
     await db.transaction((tx) async {
-      final id =
-          data['id'] ??
-          await tx.insert('entries', {'book': book, 'payload': Uint8List(1)});
-      final box = await cipher.encrypt(
-        utf8.encode(jsonEncode(data)),
-        secretKey: key,
-        aad: utf8.encode('$book/$id'),
-      );
-      if (await tx.update(
-            'entries',
-            {'payload': Uint8List.fromList(box.concatenation())},
-            where: 'id=? AND book=?',
-            whereArgs: [id, book],
-          ) !=
-          1) {
-        throw StateError('Record changed');
+      if ((await tx.query(
+        'entries',
+        columns: ['id'],
+        where: 'book=?',
+        whereArgs: ['Diary'],
+        limit: 1,
+      )).isNotEmpty) {
+        throw StateError('Diary already has entries');
+      }
+      for (final text in notes.reversed) {
+        await _write(tx, 'Diary', {'text': text});
       }
     });
   }

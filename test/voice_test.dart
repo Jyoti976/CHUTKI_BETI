@@ -4,6 +4,9 @@ import 'package:chutki_beti/voice.dart';
 void main() {
   test('foreground wake word requires a boundary', () {
     expect(wakeCommand('चुटकी बेटी, रुक जाओ', 'Chutki Beti'), 'रुक जाओ');
+    expect(wakeCommand('Hey Chutki Beti, time', 'Mira'), 'time');
+    expect(wakeCommand('मेरी प्यारी चुटकी जाग जाओ', 'Mira'), 'जाग जाओ');
+    expect(wakeCommand('Chutki Beti', 'Chutki'), '');
     expect(wakeCommand('Mira open Maps', 'Mira'), 'open Maps');
     expect(wakeCommand('Chutkiness', 'Mira'), isNull);
     expect(wakeCommand('call Chutki', 'Mira'), isNull);

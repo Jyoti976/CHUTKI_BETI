@@ -5,6 +5,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Direct Gradle builds must never fall back to Flutter's 1.0+1 defaults.
+val releaseVersion = rootProject.file("../pubspec.yaml").readLines()
+    .single { it.startsWith("version: ") }.removePrefix("version: ").trim().split('+')
+require(releaseVersion.size == 2 && releaseVersion[1].toInt() > 2) {
+    "Set an unused higher version in pubspec.yaml"
+}
+
 android {
     namespace = "ai.chutki.chutki_beti"
     // The trial does not use Vulkan validation layers.
@@ -32,8 +39,8 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 23
         targetSdk = 36
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionCode = releaseVersion[1].toInt()
+        versionName = releaseVersion[0]
     }
 
     signingConfigs {

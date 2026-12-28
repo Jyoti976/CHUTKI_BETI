@@ -214,9 +214,15 @@ bool blockedRequest(String text) {
   ).hasMatch(text)) {
     return true;
   }
-  final compact = text.toLowerCase().replaceAll(RegExp(r'[\s._/-]'), '');
+  final normalized = String.fromCharCodes(
+    text.runes.map((r) => r >= 0xff01 && r <= 0xff5e ? r - 0xfee0 : r),
+  );
+  final compact = normalized.toLowerCase().replaceAll(
+    RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true),
+    '',
+  );
   return RegExp(
-        'upi|paytm|phonepe|gpay|googlepay|payment|wallet|bank|transfer|invest|trading|broker|bitcoin|भुगतान|बैंक|पैसेभेज|पेमेंट|ବ୍ୟାଙ୍କ|ব্যাংক|வங்கி|బ్యాంకు',
+        'upi|paytm|phonepe|gpay|googlepay|payment|wallet|bank|transfer|invest|trading|broker|bitcoin|sendmoney|crypto|यूपीआई|फोनपे|गूगलपे|ପେମେଣ୍ଟ|ଟଙ୍କାପଠା|টাকাপাঠাও|பணம்அனுப்பு|డబ్బుపంపు|भुगतान|बैंक|पैसेभेज|पेमेंट|ବ୍ୟାଙ୍କ|ব্যাংক|வங்கி|బ్యాంకు',
       ).hasMatch(compact) ||
       RegExp(
         r'\b(pay|trade|send money)\b',

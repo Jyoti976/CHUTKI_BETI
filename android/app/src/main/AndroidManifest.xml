@@ -50,6 +50,8 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <package android:name="com.android.documentsui"/>
+        <package android:name="com.google.android.documentsui"/>
         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="content"/></intent>
         <intent><action android:name="android.intent.action.INSERT"/><data android:scheme="content"/></intent>
         <intent><action android:name="android.speech.RecognitionService"/></intent>

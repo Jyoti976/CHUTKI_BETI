@@ -9,6 +9,12 @@
 
 Retain package, signing key, preference keys, record key and additive database migrations. Never roll a build code backwards.
 
+## Candidate follow-up
+
+- Added authenticated diary backup and empty-diary restore, record and settings time limits, engine voice selection, local wake reply and battery reading, and Indic invoice rendering with Android fonts.
+- Restricted SAF handlers, reduced comparison audio exposure and added immediate backend denial of a logged-out bearer. Added native draft policy tests, synthetic Kotlin ONNX comparisons and installed-version checks.
+- Physical verification and release remain blocked. Do not activate the research engine or outbound actions.
+
 ## Trial issue log
 
 No owner field reports received. Before rollout, resolve the blockers in REPORT.md. During several days of use, report version, Android version and model, language, network state, permissions, exact steps with fictitious data, expected and actual result, frequency, battery impact and whether Stop worked. Exclude real contacts, faces, recordings, invoices, credentials and private chat. Record impact, owner approval, fix commit, target version and regression result before closing a report.

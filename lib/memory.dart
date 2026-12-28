@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'vault.dart';
 
@@ -86,6 +87,55 @@ class _MemoryState extends State<Memory> {
     }
   }
 
+  Future<void> export() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Export encrypted diary?'),
+        content: const Text(
+          'Choose a local folder. This copy needs the original app key and same profile. Uninstalling or clearing storage can make it unreadable. It cannot replace a nonempty diary.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Choose folder'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted || !ready) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => ready = false);
+    try {
+      final bytes = await widget.vault.exportDiary();
+      if (!mounted) return;
+      final saved = await const MethodChannel(
+        'chutki/actions',
+      ).invokeMethod<bool>('exportDiary', {'bytes': bytes});
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              saved == true ? 'Encrypted diary saved' : 'Export cancelled',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Diary export failed')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => ready = true);
+    }
+  }
+
   Future<void> forget(int id) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -108,7 +158,16 @@ class _MemoryState extends State<Memory> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Local memory')),
+    appBar: AppBar(
+      title: const Text('Local memory'),
+      actions: [
+        IconButton(
+          tooltip: 'Export encrypted diary',
+          onPressed: ready && notes.isNotEmpty ? export : null,
+          icon: const Icon(Icons.save_alt),
+        ),
+      ],
+    ),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [

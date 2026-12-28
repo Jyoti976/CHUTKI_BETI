@@ -13,7 +13,7 @@ object ToolPolicy {
         "contacts" to setOf("com.google.android.contacts","com.android.contacts","com.samsung.android.app.contacts"),
         "calendar" to setOf("com.google.android.calendar","com.android.calendar","com.samsung.android.calendar")
     )
-    private val blocked = Regex("upi|payment|phonepe|paytm|gpay|googlepay|bank|wallet|transfer|invest|broker|trade|trading|crypto|bitcoin|भुगतान|बैंक|पैसेभेज|पेमेंट|ବ୍ୟାଙ୍କ|ব্যাংক|வங்கி|బ్యాంకు")
+    private val blocked = Regex("upi|payment|phonepe|paytm|gpay|googlepay|bank|wallet|transfer|invest|broker|trade|trading|crypto|bitcoin|sendmoney|crypto|यूपीआई|फोनपे|गूगलपे|ପେମେଣ୍ଟ|ଟଙ୍କାପଠା|টাকাপাঠাও|பணம்அனுப்பு|డబ్బుపంపు|भुगतान|बैंक|पैसेभेज|पेमेंट|ବ୍ୟାଙ୍କ|ব্যাংক|வங்கி|బ్యాంకు")
     fun allowed(method:String, text:String):Boolean {
         if(method !in packages && method !in setOf("settings","permissions","reminder","files","save"))return false
         if(method=="save")return true // Local SAF folder, never used to construct a URI.

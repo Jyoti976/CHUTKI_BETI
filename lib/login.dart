@@ -110,7 +110,8 @@ class OnlineLogin {
 
 class LoginPanel extends StatefulWidget {
   final OnlineLogin login;
-  const LoginPanel(this.login, {super.key});
+  final VoidCallback? onSessionChanged;
+  const LoginPanel(this.login, {super.key, this.onSessionChanged});
   @override
   State<LoginPanel> createState() => _LoginPanelState();
 }
@@ -167,9 +168,11 @@ class _LoginPanelState extends State<LoginPanel> {
           'contact': contact!,
           'code': value,
         });
+        if (!mounted) return;
         await widget.login.save(result);
         saved = true;
       }
+      if (mounted && saved) widget.onSessionChanged?.call();
       if (mounted) field.clear();
     } catch (e) {
       error = switch (e) {
@@ -206,7 +209,9 @@ class _LoginPanelState extends State<LoginPanel> {
     if (!mounted || ok != true) return;
     setState(() => busy = true);
     try {
+      final onChange = widget.onSessionChanged;
       final revoked = await widget.login.disconnect();
+      onChange?.call();
       saved = false;
       legacy = false;
       contact = null;

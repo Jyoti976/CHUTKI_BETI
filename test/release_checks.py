@@ -1,0 +1,44 @@
+"""Use pinned dependency binaries only. Never construct a pretend APK."""
+from pathlib import Path
+import sys
+import struct
+from zipfile import ZipFile
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+from verify_release import verify_elf64
+
+checked=0
+with ZipFile('android/app/libs/sherpa.aar') as archive:
+    for name in archive.namelist():
+        if name.startswith(('jni/arm64-v8a/','jni/x86_64/')) and name.endswith('.so'):
+            data=bytearray(archive.read(name))
+            verify_elf64(data)
+            checked+=1
+            offset=struct.unpack_from('<Q',data,32)[0]
+            size,count=struct.unpack_from('<HH',data,54)
+            for pos in range(offset,offset+size*count,size):
+                if struct.unpack_from('<I',data,pos)[0]==1:
+                    struct.pack_into('<Q',data,pos+48,4096)
+                    break
+            try:
+                verify_elf64(data)
+            except SystemExit as exc:
+                assert 'alignment' in str(exc)
+            else:
+                raise AssertionError('Accepted incompatible LOAD segment')
+assert checked==8
+print('Verified 8 native libraries and rejected 8 incompatible fixtures')
+
+from check_installed import compare, select_base, PACKAGE
+pin='a'*64
+cert='Signer #1 certificate SHA-256 digest: '+pin
+metadata=f"package: name='{PACKAGE}' versionCode='2' versionName='0.1.1'"
+assert select_base("package:/data/app/test/base.apk\npackage:/data/app/test/split.apk")=="/data/app/test/base.apk"
+assert compare(metadata,cert,pin,3)==2
+for arguments in [(metadata,cert,pin,2),(metadata,cert,pin,1),
+                  (metadata,cert,'b'*64,3),(metadata.replace(PACKAGE,'wrong.package'),cert,pin,3)]:
+    try:
+        compare(*arguments)
+    except SystemExit:
+        continue
+    raise AssertionError('Accepted incompatible upgrade')
+print('Installed metadata checks passed with synthetic values')

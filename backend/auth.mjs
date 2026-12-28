@@ -1,7 +1,7 @@
 // Optional, invite-only OTP sign-in. Never log identifiers, codes or sessions.
 import {createHash} from 'node:crypto';
 const digest=value=>createHash('sha256').update(value).digest('hex');
-export function createAuth(env, reserve, cooldown) {
+export function createAuth(env, reserve, cooldown, isRevoked) {
  const {AUTH_URL:url,AUTH_PUBLISHABLE_KEY:key}=env;
  const allowed=new Set((env.AUTH_CONTACTS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean));
  const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url||'') && key?.startsWith('sb_publishable_') && allowed.size>0;
@@ -19,7 +19,8 @@ export function createAuth(env, reserve, cooldown) {
      if(!enabled || !token || token.length>4096 || !/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(token))return false;
      try{
        if(!await reserve('identity:'+Math.floor(Date.now()/60000),40))return false;
-       return approved(await call('user',null,token));
+       return approved(await call('user',null,token)) &&
+         !await isRevoked('revoked:'+digest(token));
      }catch{return false;}
    },
    async handle(req,res){
@@ -39,6 +40,10 @@ export function createAuth(env, reserve, cooldown) {
        if(!await reserve('auth:'+op+':'+Math.floor(now/60000),op==='send'?4:15))return reply(429);
        if(op==='logout'){
          if(typeof access!=='string'||!access)return reply(400);
+         if(access.length>4096)return reply(400);
+         // Block this exact bearer here even if the provider is offline.
+         const key='revoked:'+digest(access);
+         if(!await reserve(key,1) && !await isRevoked(key))return reply(503);
          await call('logout?scope=local',{},access);
          return reply(200);
        }
@@ -73,6 +78,7 @@ export function createAuth(env, reserve, cooldown) {
          result=await call('verify',{...target,type:'email',token:code});
        }
        if(!approved(result.user)||!result.user.id||(op==='verify'&&result.user.email.toLowerCase()!==contact.trim().toLowerCase())||result.expires_in<=0||!result.access_token||!result.refresh_token||!Number.isFinite(result.expires_in))return reply(401);
+       if(await isRevoked('revoked:'+digest(result.access_token)))return reply(401);
        return reply(200,{subject:result.user.id,access:result.access_token,refresh:result.refresh_token,ttl:result.expires_in});
      }catch(e){return reply(e===429?429:e instanceof SyntaxError?400:e>=400&&e<500?401:503);}
    }

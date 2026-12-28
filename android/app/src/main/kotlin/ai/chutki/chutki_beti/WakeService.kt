@@ -122,11 +122,16 @@ class WakeService : Service() {
         getSystemService(NotificationManager::class.java).notify(976,notification())
         schedule(500)
     }
+    private fun audioIdle():Boolean {
+        val audio=getSystemService(android.media.AudioManager::class.java)
+        return !audio.isMusicActive && audio.mode==android.media.AudioManager.MODE_NORMAL
+    }
     private fun schedule(delay: Long) {
         val id = ++generation
         handler.postDelayed({
             if(id != generation) return@postDelayed
             if(!allowed()) { pause(); return@postDelayed }
+            if(!audioIdle()){ until=0L; pending=null; schedule(2000); return@postDelayed }
             if(speaker?.isSpeaking == true) { schedule(500); return@postDelayed }
             try {
                 val sr = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { recognizer = it }
@@ -166,7 +171,7 @@ class WakeService : Service() {
         },delay)
     }
     private fun say(text: String) {
-        if(allowed()) speaker?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"wake")
+        if(allowed() && audioIdle()) speaker?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"wake")
     }
     private fun updateStatus() {
         getSystemService(NotificationManager::class.java).notify(976, notification())

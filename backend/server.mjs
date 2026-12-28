@@ -1,3 +1,4 @@
+import {restricted} from './policy.mjs';
 import {createBrain} from './brain.mjs';
 const brain=createBrain(process.env);
 import {createAuth} from './auth.mjs';
@@ -29,10 +30,11 @@ function reserve(period,max,amount=1){
  return db.prepare('INSERT INTO usage VALUES(?,?) ON CONFLICT(period) DO UPDATE SET n=n+excluded.n WHERE n+excluded.n<=?').run(period,amount,max).changes===1;
 }
  const stamp=db.prepare('INSERT INTO usage VALUES(?,?) ON CONFLICT(period) DO UPDATE SET n=excluded.n WHERE n+60000<=excluded.n');
- return {reserve,cooldown:(key,now)=>stamp.run(key,now).changes===1};
+ const revoked=db.prepare('SELECT 1 FROM usage WHERE period=? AND n>0');
+ return {reserve,isRevoked:key=>Boolean(revoked.get(key)),cooldown:(key,now)=>stamp.run(key,now).changes===1};
 }
-const {reserve,cooldown}=await connect();
-const auth=createAuth(process.env,reserve,cooldown);
+const {reserve,cooldown,isRevoked}=await connect();
+const auth=createAuth(process.env,reserve,cooldown,isRevoked);
 export const server=http.createServer(async(req,res)=>{
  const send=(status,answer='')=>{
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
@@ -51,6 +53,7 @@ export const server=http.createServer(async(req,res)=>{
  for await(const chunk of req){body+=chunk;if(body.length>8192)return send(413);}
  const {message}=JSON.parse(body);
  if(typeof message!=='string'||!message.trim()||message.length>1500)return send(400);
+ if(restricted(message))return send(403);
  }catch{return send(400);}
  try{
  const now=indiaTime();

@@ -8,8 +8,9 @@ import 'vault.dart';
 const voiceChannel = MethodChannel('chutki/actions');
 String? wakeCommand(String heard, String name) {
   final text = heard.trim();
-  for (final alias in {
+  final aliases = {
     'Hey $name',
+    'Hey Chutki Beti',
     'Hey Chutki',
     'मेरी प्यारी चुटकी',
     name,
@@ -21,7 +22,8 @@ String? wakeCommand(String heard, String name) {
     'চুটকি',
     'சுட்கி',
     'చుట్కీ',
-  }) {
+  }.toList()..sort((a, b) => b.length.compareTo(a.length));
+  for (final alias in aliases) {
     if (alias.isEmpty) continue;
     final match = RegExp(
       "^${RegExp.escape(alias)}"
@@ -221,7 +223,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
         status = 'माइक चालू • 4 सेकंड बोलें…';
       });
       final sample = await voiceChannel
-          .invokeMapMethod<String, dynamic>('sampleVoice')
+          .invokeMapMethod<String, dynamic>('sampleVoice', {
+            'enrolling': enrolling,
+          })
           .timeout(const Duration(seconds: 16));
       if (!current()) return;
       setState(() {

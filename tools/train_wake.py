@@ -43,7 +43,7 @@ def receive(data,n,events):
 
 engine.espeak_SetSynthCallback(receive)
 rng=np.random.default_rng(27)
-def synth(text,voice,speed,noise):
+def synth_pcm(text,voice,speed,noise):
     samples.clear()
     if engine.espeak_SetVoiceByName(voice.encode()) or engine.espeak_SetParameter(1,speed,0):
         raise ValueError('Unsupported synthetic voice')
@@ -55,33 +55,37 @@ def synth(text,voice,speed,noise):
     start=max(0,16000-len(x)//2)
     out[start:start+len(x)]+=x[:32000-start]
     pcm=np.clip(out,-32768,32767).astype(np.int16)
-    return features._get_embeddings(pcm).mean(axis=0)
+    return pcm
 
-positives=sys.argv[1:] or ['चुटकी','चुटकी बेटी','Chutki','Chutki Beti']
-negatives=['छुट्टी','बेटी','समय बताओ','छोटी','चाबी','सो जाओ','ticket','city','music','hello','pretty','cookie']
-def dataset(voices,speeds):
-    rows=[(synth(word,v,s,noise),int(word in positives)) for v in voices
-          for s in speeds for noise in (0,180) for word in positives+negatives]
-    return np.stack([x for x,y in rows]),np.array([y for x,y in rows])
+def synth(*args):
+    return features._get_embeddings(synth_pcm(*args)).mean(axis=0)
 
-x,y=dataset(['hi','en-us'],[130,165,195])
-test,truth=dataset(['hi+f3','en-us+m3','or'],[145,180])
-model=LogisticRegression(class_weight='balanced',max_iter=1000).fit(x,y)
-graph=h.make_graph([h.make_node('Gemm',['features','W','B'],['logit']),
-                    h.make_node('Sigmoid',['logit'],['probability'])],
-    'synthetic_trial',[h.make_tensor_value_info('features',1,[None,96])],
-    [h.make_tensor_value_info('probability',1,[None,1])],
-    [numpy_helper.from_array(a.astype('float32'),name) for a,name in
-     [(model.coef_.T,'W'),(model.intercept_,'B')]])
-net=h.make_model(graph,opset_imports=[h.make_opsetid('',17)],ir_version=9)
-onnx.checker.check_model(net)
-raw=net.SerializeToString()
-scores=ort.InferenceSession(raw,providers=['CPUExecutionProvider']).run(None,{'features':test})[0][:,0]
-np.testing.assert_allclose(scores,model.predict_proba(test)[:,1],atol=1e-5)
-result=dict(sha256=hashlib.sha256(raw).hexdigest(),sample_rate=16000,samples=32000,
-            features='openWakeWord 0.6.0 mean of 96-D embeddings',threshold=0.5,
-            synthetic_only=True,training=len(y),positive=int(truth.sum()),negative=int((truth==0).sum()),
-            misses=int(sum((scores<.5)&(truth==1))),false_matches=int(sum((scores>=.5)&(truth==0))))
-Path('research.onnx').write_bytes(raw)
-Path('research.json').write_text(json.dumps(result,indent=2))
-print(result)
+if __name__ == '__main__':
+    positives=sys.argv[1:] or ['चुटकी','चुटकी बेटी','Chutki','Chutki Beti']
+    negatives=['छुट्टी','बेटी','समय बताओ','छोटी','चाबी','सो जाओ','ticket','city','music','hello','pretty','cookie']
+    def dataset(voices,speeds):
+        rows=[(synth(word,v,s,noise),int(word in positives)) for v in voices
+              for s in speeds for noise in (0,180) for word in positives+negatives]
+        return np.stack([x for x,y in rows]),np.array([y for x,y in rows])
+
+    x,y=dataset(['hi','en-us'],[130,165,195])
+    test,truth=dataset(['hi+f3','en-us+m3','or'],[145,180])
+    model=LogisticRegression(class_weight='balanced',max_iter=1000).fit(x,y)
+    graph=h.make_graph([h.make_node('Gemm',['features','W','B'],['logit']),
+                        h.make_node('Sigmoid',['logit'],['probability'])],
+        'synthetic_trial',[h.make_tensor_value_info('features',1,[None,96])],
+        [h.make_tensor_value_info('probability',1,[None,1])],
+        [numpy_helper.from_array(a.astype('float32'),name) for a,name in
+         [(model.coef_.T,'W'),(model.intercept_,'B')]])
+    net=h.make_model(graph,opset_imports=[h.make_opsetid('',17)],ir_version=9)
+    onnx.checker.check_model(net)
+    raw=net.SerializeToString()
+    scores=ort.InferenceSession(raw,providers=['CPUExecutionProvider']).run(None,{'features':test})[0][:,0]
+    np.testing.assert_allclose(scores,model.predict_proba(test)[:,1],atol=1e-5)
+    result=dict(sha256=hashlib.sha256(raw).hexdigest(),sample_rate=16000,samples=32000,
+                features='openWakeWord 0.6.0 mean of 96-D embeddings',threshold=0.5,
+                synthetic_only=True,training=len(y),positive=int(truth.sum()),negative=int((truth==0).sum()),
+                misses=int(sum((scores<.5)&(truth==1))),false_matches=int(sum((scores>=.5)&(truth==0))))
+    Path('research.onnx').write_bytes(raw)
+    Path('research.json').write_text(json.dumps(result,indent=2))
+    print(result)

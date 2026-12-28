@@ -25,5 +25,9 @@ export async function openLedger(url) {
       WHERE chutki_usage.n+60000 <= excluded.n RETURNING n`;
     return rows.length===1;
   }
-  return {reserve,cooldown, close:()=>sql.end({timeout:2})};
+  async function isRevoked(key) {
+    const rows=await sql`SELECT 1 FROM chutki_usage WHERE period=${key} AND n>0`;
+    return rows.length!==0;
+  }
+  return {reserve,cooldown,isRevoked, close:()=>sql.end({timeout:2})};
 }
