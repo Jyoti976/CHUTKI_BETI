@@ -13,17 +13,15 @@ from pathlib import Path
 import os,re
 from urllib.parse import urlsplit
 code=int(re.search(r'^version: [0-9.]+\+(\d+)$',Path('pubspec.yaml').read_text(),re.M)[1])
-if not 2<=int(os.environ['LAST_DISTRIBUTED_CODE'])<code:
-    raise SystemExit('Refusing a downgrade or reused version code')
+from tools.verify_release import check_version
+check_version(code,os.environ['LAST_DISTRIBUTED_CODE'])
 origin=os.environ.get('CHAT_ORIGIN','')
 parts=urlsplit(origin)
 if origin and (parts.scheme!='https' or not parts.hostname or parts.username is not None or
                parts.password is not None or parts.path not in ('','/') or parts.query or parts.fragment):
     raise SystemExit('Invalid public service origin')
 PY
-fingerprint=$(keytool -exportcert -alias chutki -keystore "$TRIAL_STORE" -storepass:env TRIAL_PASSWORD |
-  openssl dgst -sha256 | awk '{print $NF}')
-test "$fingerprint" = "$(cat tools/signer.sha256)" || { echo 'Original signer mismatch.' >&2; exit 1; }
+java tools/VerifySigner.java
 case "${PREMIUM:-false}" in true|false) ;; *) exit 1 ;; esac
 flutter build apk --no-pub --release --dart-define="PREMIUM_TRIAL=${PREMIUM:-false}" --dart-define="CHAT_ORIGIN=${CHAT_ORIGIN:-}"
 unset TRIAL_PASSWORD

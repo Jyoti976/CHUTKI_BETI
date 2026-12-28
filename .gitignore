@@ -61,3 +61,5 @@ research.onnx
 research.json
 melspectrogram.onnx
 embedding_model.onnx
+
+*.jks.gpg

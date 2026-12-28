@@ -21,10 +21,15 @@ def verify_elf64(data):
                     (start-address)%16384==0,'Incompatible 16 KB LOAD alignment')
     require(loads>0,'Missing LOAD segment')
 
+def check_version(code, previous):
+    require(previous and re.fullmatch(r'[0-9]{1,10}',previous) and
+            2 <= int(previous) < int(code) <= 2100000000,
+            'Confirm LAST_DISTRIBUTED_CODE and use a higher Android versionCode')
+
 def verify():
     apk=Path('build/app/outputs/flutter-apk/app-release.apk')
     version,code=re.search(r'^version: ([0-9.]+)\+(\d+)$',Path('pubspec.yaml').read_text(),re.M).groups()
-    require(int(code)>int(os.environ['LAST_DISTRIBUTED_CODE'])>=2,'Check distribution history')
+    check_version(code,os.getenv('LAST_DISTRIBUTED_CODE'))
     require(apk.is_file() and apk.stat().st_size>0,'Missing APK')
     tools=Path(os.environ['ANDROID_HOME'])/'build-tools'/'35.0.0'
     def run(tool,*args):

@@ -120,3 +120,13 @@ In the book view open Local memory and choose Export encrypted diary. Select a l
 Record views close on pause or after the shorter of five minutes and the current email session lifetime. The authenticated settings sheet closes after three minutes or on pause. The Android voice picker lists engine-reported voices for the selected locale. Network flags come from the engine and do not prove speech recognition is offline.
 
 Run bash tools/check_native_policy.sh to test the wake parser, allowed tools and one-use draft state machine against synthetic inputs. The policy has no production voice verifier or send adapter. Leave all outbound handoffs blocked. Run python3 test/release_checks.py after fetching pinned voice assets. See [Kotlin wake research](android/wake-research/README.md) for separate offline model checks.
+
+### Private signer and owner recovery
+
+Use only a reviewed checkout on a restricted Linux runner with JDK 17. Mount the original immutable keystore outside Git at an absolute TRIAL_STORE path. Inject TRIAL_PASSWORD privately from the runner secret manager. Never paste credentials into chat or shell history. Compare tools/signer.sha256 to the independently recorded original certificate before running any code with secrets.
+
+- Run `java tools/VerifySigner.java` to verify alias chutki and a fresh signing challenge without exporting the key.
+- In a private terminal with GnuPG and pinentry, run `bash tools/owner_backup.sh /absolute/private/directory` with a new owner-only (0700) directory outside Git. Enter a strong independent export passphrase into pinentry and re-enter it for the recovery check. The script creates chutki.jks.gpg only after a byte comparison. Use a filesystem supporting hard links.
+- Retain an independent encrypted copy in your private vault. Keep the export passphrase and original store password separately in your password manager. The archive contains only the keystore. A certificate fingerprint cannot restore it.
+- To restore in an isolated trusted location, set umask 077 and use `gpg --output /private/new/chutki.jks --decrypt /private/backup/chutki.jks.gpg` with a fresh destination. Never overwrite the original. Verify the restored copy using the same Java check with the restored mount and original store password.
+- Confirm LAST_DISTRIBUTED_CODE independently. Run tools/check_installed.py with one approved Android device. Resolve all outstanding REPORT.md gates before signing. Never upload keys, credentials or recovery archives to Git or public CI.

@@ -39,6 +39,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - run: python3 tools/voice_assets.py
       - run: python3 test/release_checks.py
+      - run: bash test/backup_checks.sh
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: sudo apt-get install -y libsqlite3-dev

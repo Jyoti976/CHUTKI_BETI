@@ -42,3 +42,13 @@ for arguments in [(metadata,cert,pin,2),(metadata,cert,pin,1),
         continue
     raise AssertionError('Accepted incompatible upgrade')
 print('Installed metadata checks passed with synthetic values')
+
+from verify_release import check_version
+check_version(3,'2')
+for code, previous in [(3,None),(3,''),(3,'2.0'),(3,'1'),(3,'3'),(3,'4'),(2100000001,'2')]:
+    try:
+        check_version(code,previous)
+    except SystemExit:
+        continue
+    raise AssertionError('Unsafe version permitted')
+print('Distribution guard accepted the upgrade and rejected seven invalid inputs')

@@ -18,3 +18,7 @@ Retain package, signing key, preference keys, record key and additive database m
 ## Trial issue log
 
 No owner field reports received. Before rollout, resolve the blockers in REPORT.md. During several days of use, report version, Android version and model, language, network state, permissions, exact steps with fictitious data, expected and actual result, frequency, battery impact and whether Stop worked. Exclude real contacts, faces, recordings, invoices, credentials and private chat. Record impact, owner approval, fix commit, target version and regression result before closing a report.
+
+### Unreleased signing safeguards
+
+Added a signing challenge, an optional owner-only GnuPG backup with recovery comparison and a shared distribution version check. No replacement signing key was generated.

@@ -2,6 +2,10 @@
 
 **Release blocked. No APK or download exists for this candidate.** The historical snapshot below describes earlier work only. Its device, build and credential statements do not apply to this checkout.
 
+## Signing follow-up
+
+JDK 17 rejected a non-keystore fixture without printing credentials. A separate synthetic test stubbed only the Java challenge and used real GnuPG to verify encrypted recovery, 0600 output and refusal to overwrite. Seven invalid distribution inputs were rejected. No real key, backup, APK or authorized test phone was available. The original signing challenge, hardware and provider gates remain open.
+
 ## Baseline and architecture
 
 A clean main at 39745df reported 0.1.1+2. The issue log reserved 0.2.0+3. No tags identified a higher code. Confirm the highest installed and distributed code independently before release. The app ID and namespace remain ai.chutki.chutki_beti, minSdk 23 and signing alias chutki. Flutter 3.32.8 defaults to target 35. Source now explicitly compiles and targets 36 with AGP 8.10.1 for the [Play phone update requirement](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en). Gradle compiled the Android release code. Packaging, signing and device rollout remain open. See follow-up evidence below.
