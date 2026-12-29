@@ -1,3 +1,4 @@
+import 'chat_request.dart';
 import 'login.dart';
 import 'voice.dart';
 
@@ -251,7 +252,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           builder: (c) => AlertDialog(
             title: const Text('माइक सेटअप / Microphone'),
             content: const Text(
-              'आवाज़ से कमांड देने के लिए “ऐप इस्तेमाल करते समय” चुनें। माइक अभी चालू नहीं होगा। आप बाद में भी अनुमति दे सकते हैं।',
+              'नमस्ते! मैं चुटकी बेटी हूँ। आवाज़ से कमांड देने के लिए “ऐप इस्तेमाल करते समय” चुनें। माइक अभी चालू नहीं होगा। आप बाद में भी अनुमति दे सकते हैं।',
             ),
             actions: [
               TextButton(
@@ -362,7 +363,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
               return;
             }
             if (rest.isEmpty ||
-                const {'जाग जाओ', 'wake up'}.contains(rest.toLowerCase())) {
+                const {
+                  'जाग जाओ',
+                  'सुनो',
+                  'wake up',
+                }.contains(rest.toLowerCase())) {
               setState(() => phase = 'Sleeping');
               awaitNextUtterance(id);
               return;
@@ -477,7 +482,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         speak: false,
       );
     }
-    final draft = ledgerDraft(s);
+    final draft = ledgerDraft(s) ?? diaryDraft(text, name);
     if (draft != null) {
       if (demo) {
         return answer(
@@ -618,7 +623,15 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       }
       final http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
       client = http;
-      final request = await http.postUrl(uri.resolve('/chat'));
+      final request = await openChat(
+        () => http.postUrl(uri.resolve('/chat')),
+        () => mounted && id == epoch,
+      );
+      if (!mounted || id != epoch) {
+        request.abort();
+        return;
+      }
+      request.headers.set('Idempotency-Key', requestId());
       request.followRedirects = false;
       request.headers.set('Authorization', 'Bearer $token');
       request.headers.contentType = ContentType.json;
@@ -725,6 +738,10 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             'Restore failed. Check the profile, original key, file and empty diary.',
           );
         }
+        return;
+      }
+      if (session != await secure.read(key: sessionKey) ||
+          (expires != null && !expires.isAfter(DateTime.now()))) {
         return;
       }
       if (mounted &&
@@ -983,7 +1000,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const Text(
-                'Speech may use your Android provider’s network. Chat history stays in memory. Files are never uploaded. Wake mode listens once for up to 25 seconds while visible. Android may send speech to its provider.',
+                'माइक का उपयोग Android की वॉइस सेवा कर सकती है। वह इंटरनेट का इस्तेमाल भी कर सकती है। बैकग्राउंड में सुनना रोकने के लिए सूचना में Stop दबाएँ। चुटकी सामान्य बातचीत की रिकॉर्डिंग सेव नहीं करती। आपकी मंज़ूरी से आवाज़ के नमूने इस फ़ोन में एन्क्रिप्ट होकर रहते हैं। इन्हें Voice में मिटा सकते हैं। डायरी और हिसाब इसी फ़ोन में रहते हैं। चैट का केवल वह सवाल ऑनलाइन जाता है जिसे आप मंज़ूर करते हैं।',
               ),
               ListTile(
                 leading: const Icon(Icons.hearing),
@@ -1030,7 +1047,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                         Navigator.pop(c);
                         nav.currentState!.push(
                           MaterialPageRoute(
-                            builder: (_) => const VoiceScreen(),
+                            builder: (_) => const VoiceScreen(origin: server),
                           ),
                         );
                       },
@@ -1121,7 +1138,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.0+3')),
+              const Center(child: Text('Chutki Beti  ·  0.2.0+4')),
             ],
           );
         },

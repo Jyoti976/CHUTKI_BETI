@@ -1,7 +1,10 @@
 // Optional, invite-only OTP sign-in. Never log identifiers, codes or sessions.
 import {createHash} from 'node:crypto';
 const digest=value=>createHash('sha256').update(value).digest('hex');
-export function createAuth(env, reserve, cooldown, isRevoked) {
+export function validWindow(issued,now){
+  return Number.isSafeInteger(issued) && issued>0 && now>=issued && now-issued<300000;
+}
+export function createAuth(env, reserve, cooldown, isRevoked, challenges) {
  const {AUTH_URL:url,AUTH_PUBLISHABLE_KEY:key}=env;
  const allowed=new Set((env.AUTH_CONTACTS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean));
  const enabled=/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url||'') && key?.startsWith('sb_publishable_') && allowed.size>0;
@@ -71,13 +74,20 @@ export function createAuth(env, reserve, cooldown, isRevoked) {
          if(op==='send'){
            if(!await cooldown('resend:'+account,now))return reply(429);
            if(!await reserve('otp:'+Math.floor(now/86400000),20))return reply(429);
+           // Never store the code. A successful delivery request supersedes earlier attempts.
            await call('otp',{...target,create_user:true});
+           await challenges.issue(account,digest(device),now);
            return reply(200);
          }
          if(typeof code!=='string'||!/^\d{6,10}$/.test(code))return reply(400);
+         const deviceHash=digest(device);
+         const issued=await challenges.lookup(account,deviceHash);
+         if(!validWindow(issued,now))return reply(401);
          result=await call('verify',{...target,type:'email',token:code});
+         if(!validWindow(issued,Date.now()) ||
+            !await challenges.consume(account,deviceHash,issued))return reply(401);
        }
-       if(!approved(result.user)||!result.user.id||(op==='verify'&&result.user.email.toLowerCase()!==contact.trim().toLowerCase())||result.expires_in<=0||!result.access_token||!result.refresh_token||!Number.isFinite(result.expires_in))return reply(401);
+       if(!approved(result.user)||typeof result.user.id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(result.user.id)||(op==='verify'&&result.user.email.toLowerCase()!==contact.trim().toLowerCase())||result.expires_in<=0||!result.access_token||!result.refresh_token||!Number.isSafeInteger(result.expires_in)||result.expires_in>86400||typeof result.access_token!=='string'||typeof result.refresh_token!=='string'||result.refresh_token.length>4096||result.access_token.length>4096)return reply(401);
        if(await isRevoked('revoked:'+digest(result.access_token)))return reply(401);
        return reply(200,{subject:result.user.id,access:result.access_token,refresh:result.refresh_token,ttl:result.expires_in});
      }catch(e){return reply(e===429?429:e instanceof SyntaxError?400:e>=400&&e<500?401:503);}

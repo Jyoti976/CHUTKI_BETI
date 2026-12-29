@@ -51,7 +51,17 @@ class OnlineLogin {
     final access = response['access'] as String;
     final refresh = response['refresh'] as String;
     final ttl = response['ttl'] as int;
-    if (access.isEmpty || refresh.isEmpty || ttl <= 0) throw 401;
+    final subject = response['subject'];
+    if (subject is! String ||
+        !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(subject) ||
+        access.isEmpty ||
+        access.length > 4096 ||
+        refresh.isEmpty ||
+        refresh.length > 4096 ||
+        ttl <= 0 ||
+        ttl > 86400) {
+      throw 401;
+    }
     await secure.write(
       key: sessionKey,
       value: jsonEncode({
@@ -65,7 +75,7 @@ class OnlineLogin {
     return access;
   }
 
-  static Future<String?>? renewing;
+  static final renewing = <String, Future<String?>>{};
   Future<String?> token() async {
     final raw = await secure.read(key: sessionKey);
     if (raw == null) return secure.read(key: 'token');
@@ -74,23 +84,22 @@ class OnlineLogin {
     if (session['until'] > DateTime.now().millisecondsSinceEpoch + 60000) {
       return session['access'];
     }
-    return renewing ??= renew(
-      raw,
-      session['refresh'],
-    ).whenComplete(() => renewing = null);
+    return renewing[raw] ??= renew(raw, session['refresh']).whenComplete(() {
+      renewing.remove(raw);
+    });
   }
 
   Future<String?> renew(String raw, String refresh) async {
     final data = await call('refresh', {'refresh': refresh});
     if (await secure.read(key: sessionKey) != raw) return null;
     final old = jsonDecode(raw)['subject'];
-    if (old != null && old != data['subject']) throw 401;
+    if (old == null || old != data['subject']) throw 401;
     return save(data);
   }
 
   Future<bool> disconnect() async {
     try {
-      await renewing;
+      await Future.wait(renewing.values.toList());
     } catch (_) {}
     final raw = await secure.read(key: sessionKey);
     await secure.delete(key: sessionKey);
@@ -265,15 +274,17 @@ class _LoginPanelState extends State<LoginPanel> {
           ),
         ),
         TextButton(
-          onPressed: () => setState(() {
-            field.clear();
-            error = null;
-            if (contact != null) {
-              contact = null;
-            } else {
-              legacy = !legacy;
-            }
-          }),
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  field.clear();
+                  error = null;
+                  if (contact != null) {
+                    contact = null;
+                  } else {
+                    legacy = !legacy;
+                  }
+                }),
           child: Text(
             contact != null
                 ? 'Change / resend'

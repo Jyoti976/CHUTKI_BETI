@@ -26,9 +26,11 @@ jobs:
         with:
           node-version: 24
       - run: node backend/test.mjs
+      - run: node backend/policy-test.mjs
       - run: node backend/auth-test.mjs
       - run: node backend/email-only-test.mjs
       - run: python3 test/migration.py
+      - run: python3 test/wake_metadata.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -46,7 +48,7 @@ jobs:
       - run: flutter test
       - run: flutter build apk --debug
       - run: cd android && ./gradlew :app:lintDebug
-      - run: cd android && ./gradlew :app:processReleaseManifestForPackage :app:compileReleaseKotlin
+      - run: cd android && ./gradlew :app:processReleaseManifestForPackage :app:compileReleaseKotlin :app:lintRelease
       - run: python3 test/check_manifest.py
   trial:
     needs: check

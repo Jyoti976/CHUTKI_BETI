@@ -26,6 +26,14 @@ def check_version(code, previous):
             2 <= int(previous) < int(code) <= 2100000000,
             'Confirm LAST_DISTRIBUTED_CODE and use a higher Android versionCode')
 
+def check_permissions(actual):
+    prefix='android.permission.'
+    required={prefix+p for p in ('INTERNET','RECORD_AUDIO','FOREGROUND_SERVICE',
+                                  'FOREGROUND_SERVICE_MICROPHONE','POST_NOTIFICATIONS')}
+    allowed=required|{prefix+'USE_BIOMETRIC',prefix+'USE_FINGERPRINT',
+                      'ai.chutki.chutki_beti.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
+    require(required<=actual<=allowed,'Unexpected or missing APK permission')
+
 def verify():
     apk=Path('build/app/outputs/flutter-apk/app-release.apk')
     version,code=re.search(r'^version: ([0-9.]+)\+(\d+)$',Path('pubspec.yaml').read_text(),re.M).groups()
@@ -35,20 +43,17 @@ def verify():
     def run(tool,*args):
         return subprocess.check_output([tools/tool,*args,apk],text=True)
     run('zipalign','-c','-P','16','4')
-    certs=run('apksigner','verify','--print-certs')
+    certs=run('apksigner','verify','--verbose','--print-certs')
     fingerprints=re.findall(r'^Signer #\d+ certificate SHA-256 digest: (\w+)$',certs,re.M)
     require(fingerprints==[Path('tools/signer.sha256').read_text().strip()],'Wrong signer')
     data=run('aapt','dump','badging')
     for field in [f"package: name='ai.chutki.chutki_beti' versionCode='{code}' versionName='{version}'","sdkVersion:'23'"]:
         require(field in data,'Unexpected Android metadata')
+    require('application-debuggable' not in data,'Debuggable package')
     target=int(re.search(r"targetSdkVersion:'(\d+)'",data)[1])
     require(target>=36,'Unexpected target SDK')
     permissions=set(re.findall(r"uses-permission(?:-sdk-23)?: name='([^']+)'",run('aapt','dump','permissions')))
-    forbidden={'SEND_SMS','CALL_PHONE','REQUEST_INSTALL_PACKAGES','QUERY_ALL_PACKAGES',
-               'BIND_ACCESSIBILITY_SERVICE','READ_SMS','READ_CONTACTS','CAMERA','MANAGE_EXTERNAL_STORAGE',
-               'WRITE_SETTINGS','READ_EXTERNAL_STORAGE','WRITE_EXTERNAL_STORAGE'}
-    require('android.permission.RECORD_AUDIO' in permissions,'Missing microphone declaration')
-    require(permissions.isdisjoint({'android.permission.'+p for p in forbidden}),'Unexpected merged permissions')
+    check_permissions(permissions)
     with zipfile.ZipFile(apk) as archive:
         require(len(archive.namelist())==len(set(archive.namelist())),'Duplicate APK entries')
         for path in archive.namelist():
@@ -59,7 +64,7 @@ def verify():
             for lib in ['libapp.so','libflutter.so','libsherpa-onnx-jni.so','libonnxruntime.so']:
                 require(archive.getinfo(f'lib/{abi}/{lib}').file_size>0,'Missing runtime')
     dest=Path('verified')/f'Chutki_Beti_{version}_release.apk'
-    dest.parent.mkdir()
+    dest.parent.mkdir(mode=0o700)
     shutil.copyfile(apk,dest)
     digest=hashlib.sha256(dest.read_bytes()).hexdigest()
     dest.with_suffix('.apk.sha256').write_text(f'{digest}  {dest.name}\n')

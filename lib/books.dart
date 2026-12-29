@@ -41,7 +41,11 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
     final draft = widget.draft;
     if (draft != null) {
       query = draft['query'] ?? '';
-      if (!draft.containsKey('query')) {
+      if (draft.containsKey('diary')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !locked) memory(draft['diary'] as String);
+        });
+      } else if (!draft.containsKey('query')) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !locked) {
             edit(draft);
@@ -56,10 +60,12 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
     }
   }
 
-  void memory() {
+  void memory([String? pending]) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => Memory(widget.vault)),
+      MaterialPageRoute(
+        builder: (_) => Memory(widget.vault, initialNote: pending),
+      ),
     );
   }
 
@@ -86,7 +92,8 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && mounted) {
+    if (state != AppLifecycleState.resumed ||
+        (widget.expires != null && !widget.expires!.isAfter(DateTime.now()))) {
       lock();
     }
   }
@@ -101,7 +108,7 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
     final key = book;
     try {
       final data = await widget.vault.read(key);
-      if (mounted && key == book) setState(() => rows = data);
+      if (mounted && !locked && key == book) setState(() => rows = data);
     } catch (_) {
       info('Cannot decrypt records. No data was reset.');
     }

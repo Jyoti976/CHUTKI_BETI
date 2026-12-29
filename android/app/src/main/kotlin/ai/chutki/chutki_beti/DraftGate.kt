@@ -23,15 +23,15 @@ internal class DraftGate(
         fun consumeConfirmation(account: String, challenge: String, after: Long): String?
     }
     private class Pending(val account: String, val review: Review, val created: Long,
-                          val phrase: String, var readAt: Long? = null)
+                          val phrase: Set<String>, var readAt: Long? = null)
     private var pending: Pending? = null
     @Synchronized fun cancel() { pending = null }
 
     @Synchronized fun begin(draft: Draft, locale: String): Review? {
         cancel()
         val phrase = when(locale) {
-            "hi-IN" -> "हाँ, भेजो"
-            "en-IN" -> "yes, send it"
+            "hi-IN" -> setOf("हाँ, भेजो","हाँ भेजो","हाँ भेज दीजिए")
+            "en-IN" -> setOf("yes, send it","Yes, send it")
             else -> return null
         }
         val account = owner()?.takeIf { it.isNotBlank() } ?: return null
@@ -42,7 +42,7 @@ internal class DraftGate(
             Destination.EMAIL -> Regex("[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}")
             else -> Regex("[+][1-9][0-9]{7,14}")
         }
-        if (!valid.matches(draft.recipient) || !verifier.consumeCommand(account,draft)) return null
+        if (!ToolPolicy.safeDraft(draft.text) || !valid.matches(draft.recipient) || !verifier.consumeCommand(account,draft)) return null
         val id = UUID.randomUUID().toString()
         val digest = MessageDigest.getInstance("SHA-256")
         for (part in listOf(id,account,locale,draft.channel.name,draft.recipient,draft.text)) {
@@ -74,7 +74,7 @@ internal class DraftGate(
         val after = p.readAt ?: return false
         if (!current(p,shown) || elapsed()-after !in 0L..20000L) return false
         val spoken = verifier.consumeConfirmation(p.account, shown.binding, after)
-        if (spoken!=p.phrase || !consumeDeviceAuth(shown.binding)) return false
+        if (spoken==null || spoken !in p.phrase || !consumeDeviceAuth(shown.binding)) return false
         if (elapsed()-after !in 0L..20000L || !current(p,shown)) return false
         return handoff(p.review.draft)
     }

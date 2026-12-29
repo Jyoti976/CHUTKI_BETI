@@ -184,13 +184,16 @@ class WakeService : Service() {
         until = 0L
         pending = null
         val hindi = locale.language=="hi"
-        when(command.lowercase()) {
-            "माइक बंद करो","माइक्रोफोन बंद करो","stop microphone","turn off microphone" -> {
+        when {
+            command.lowercase() in setOf("माइक बंद करो","माइक्रोफोन बंद करो","stop microphone","turn off microphone") -> {
                 finishWake()
                 return
             }
-            "sleep","stop","cancel","सो जाओ","चुप हो जाओ","बंद करो","रुको","रुक जाओ","रद्द करो","থামো","ରୁହ","ఆపు","நிறுத்து" -> speaker?.stop()
-            "","जाग जाओ","wake up" -> {
+            WakeWords.isStop(command) -> {
+                speaker?.stop()
+                updateStatus()
+            }
+            command.lowercase() in setOf("","जाग जाओ","सुनो","wake up") -> {
                 until=now+16000
                 say(when(locale.language) {
                     "hi" -> "जी, बोलिए।"
@@ -202,11 +205,11 @@ class WakeService : Service() {
                 })
                 handler.postDelayed({ if(!paused && until<=SystemClock.elapsedRealtime()) updateStatus() },16100)
             }
-            "समय बताओ","कितने बजे हैं","टाइम बताओ","what time is it","time" ->
+            command.lowercase() in setOf("समय बताओ","कितने बजे हैं","टाइम बताओ","what time is it","time") ->
                 say(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT,locale).format(java.util.Date()))
-            "आज की तारीख बताओ","आज कौन सा दिन है","date","what is the date" ->
+            command.lowercase() in setOf("आज की तारीख बताओ","आज कौन सा दिन है","date","what is the date") ->
                 say(java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL,locale).format(java.util.Date()))
-            "बैटरी कितनी है","battery","battery level" -> {
+            command.lowercase() in setOf("बैटरी कितनी है","battery","battery level") -> {
                 val percent=getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 if(percent in 0..100) say("$percent%")
             }

@@ -1,3 +1,26 @@
+# 0.2.0+4 · internal candidate · release blocked
+
+The historical 0.2.0+3 report below refers to its own checkout. Follow [the current owner checklist](docs/OWNER-CHECKS.md) for upgrade, privacy, migration and recovery steps. The current branch is based on 3fe8224a508e208286b135ada049072ba671c702. No release APK is attached to this branch. The highest distributed code remains unknown.
+
+## Implementation handoff
+
+1. **Identity.** Installation-bound OTP expiration and single consumption on PostgreSQL and SQLite. Refuse refresh across subjects. Provider delivery and revocation require a coordinated staging test. SMS disabled.
+2. **AI and tools.** Safe retry only while opening a socket. Duplicate requests with a reused ID under the same bearer get HTTP 409. The client never replays a submitted question. Server ceilings use the lower configured limit and at most INR 10 at the configured conservative conversion. Keep online calls off pending billing, availability and rotated secret review.
+3. **Voice.** Enrollment storage separated by server and account. Existing samples remain under their original offline key. Comparisons reject mismatched model identifiers. No trusted owner authentication or speaker error rates. No family profiles.
+4. **Drafts.** Strict localized affirmative phrases and financial rejection added to the isolated policy. No signer of live speech, delivery, camera or dial routes enabled.
+5. **Memory and accounting.** Explicit typed diary request opens review inside protected records. No implicit save. Records close on loss of foreground. Real key migration, invoice font coverage and printing require device review.
+6. **Wake.** Updated foreground and service phrases. Experimental Android recognition remains separate from research inference. Synthetic extended classifier trained on 252 clips, missed 2 of 108 positive clips and triggered on 1 of 144 negatives. These counts are not owner verification metrics. No production model import. See tools/ChutkiWake.ipynb and tools/review_wake.py.
+7. **Settings and controls.** Hindi disclosure, typed nearby Maps searches, device-owner controls and financial denial. Settings and photos still have device scope. Remain on a single-owner phone.
+8. **Integration.** Strict final APK permission list, debuggable rejection, reviewed source at min 23 and target 36. The local distribution inspector accepts independently supplied APK paths. Never infer completeness from a directory or repository tag.
+
+## Dependency and model inventory
+
+Use pubspec.lock and tools/wake-requirements.txt for versions. Flutter 3.32.8, JDK 17, SDK platform 36, build tools 35.0.0, NDK 27.0.12077973, Gradle 8.12. Node 24 uses the vendored PostgreSQL client or isolated test SQLite. See assets/MODEL-NOTICE.txt and tools/voice_assets.py for WeSpeaker and sherpa-onnx 1.12.17 pins. Runtime speech uses Android engines. The CPU-only lab uses eSpeak NG, openWakeWord 0.6.0 and ONNX Runtime Python 1.20.1 and JVM 1.17.1. Do not ship these lab models until licensing, ABI coexistence, battery, calibration and real-speech validation are complete.
+
+[Android target requirements](https://developer.android.com/google/play/requirements/target-sdk) · [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [Provider model](https://developers.openai.com/api/docs/models/gpt-4o-mini) · [Data handling](https://developers.openai.com/api/docs/guides/your-data)
+
+---
+
 # Chutki Beti 0.2.0+3 candidate, 27 December 2026
 
 **Release blocked. No APK or download exists for this candidate.** The historical snapshot below describes earlier work only. Its device, build and credential statements do not apply to this checkout.

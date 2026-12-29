@@ -17,6 +17,14 @@ try {
    const rows=await Promise.all(Array.from({length:30},()=>ledger.reserve('test',100,10)));
    assert.equal(rows.filter(Boolean).length,10);
    assert.equal(await ledger.reserve('large',5,6),false);
-   console.log('Concurrent cap passed');
+   const {issue,lookup,consume}=ledger.challenges;
+   await issue('a','d',1000);
+   assert.equal(await lookup('a','other'),undefined);
+   await issue('a','d',62000);
+   assert.equal(await lookup('a','d'),62000);
+   assert.equal(await consume('a','d',1000),false);
+   const checks=await Promise.all(Array.from({length:10},()=>consume('a','d',62000)));
+   assert.equal(checks.filter(Boolean).length,1);
+   console.log('Concurrent cap and OTP consumption passed');
  }
 } finally {await ledger.close();}

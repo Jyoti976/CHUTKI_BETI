@@ -5,11 +5,14 @@ public class WakeWordsTest {
     var policy = ToolPolicy.INSTANCE;
     for(String tool : new String[]{"dial","sms","email","whatsapp","research","unknown"})
       assert !policy.allowed(tool,"yes, send it");
-    for(String arg : new String[]{"Phone Pe","ＵＰＩ","paytm://x","google pay","बैंक","p.a.y.t.m"})
+    for(String arg : new String[]{"Phone Pe","ＵＰＩ","paytm://x","google pay","बैंक","p.a.y.t.m","ＰＡＹ","p।a।y।t।m","रुपये भेजो","scan QR"})
       assert !policy.allowed("maps",arg);
     assert policy.allowed("maps","Delhi");
     assert !policy.handlers("maps").contains("com.android.vending");
     var wake = WakeWords.INSTANCE;
+    assert wake.parse("हे चुटकी सुनो","Mira",false).equals("सुनो");
+    assert wake.isStop(wake.parse("अभी आराम करो","Mira",false));
+    assert wake.isStop(wake.parse("turn off microphone","Mira",false));
     assert wake.parse("Hey Mira help","Mira",false).equals("help");
     assert wake.parse("मेरी प्यारी चुटकी समय","Mira",false).equals("समय");
     assert wake.parse("चुटकी चुटकी चुटकी","Chutki",false).isEmpty();

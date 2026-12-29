@@ -31,10 +31,19 @@ function reserve(period,max,amount=1){
 }
  const stamp=db.prepare('INSERT INTO usage VALUES(?,?) ON CONFLICT(period) DO UPDATE SET n=excluded.n WHERE n+60000<=excluded.n');
  const revoked=db.prepare('SELECT 1 FROM usage WHERE period=? AND n>0');
- return {reserve,isRevoked:key=>Boolean(revoked.get(key)),cooldown:(key,now)=>stamp.run(key,now).changes===1};
+ db.exec('CREATE TABLE IF NOT EXISTS otp_window(account TEXT PRIMARY KEY, device TEXT NOT NULL, issued INTEGER NOT NULL)');
+ const issue=db.prepare('INSERT INTO otp_window VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET device=excluded.device,issued=excluded.issued');
+ const lookup=db.prepare('SELECT issued FROM otp_window WHERE account=? AND device=?');
+ const consume=db.prepare('DELETE FROM otp_window WHERE account=? AND device=? AND issued=?');
+ const challenges={
+   issue:(account,device,issued)=>issue.run(account,device,issued),
+   lookup:(account,device)=>lookup.get(account,device)?.issued,
+   consume:(account,device,issued)=>consume.run(account,device,issued).changes===1
+ };
+ return {reserve,challenges,isRevoked:key=>Boolean(revoked.get(key)),cooldown:(key,now)=>stamp.run(key,now).changes===1};
 }
-const {reserve,cooldown,isRevoked}=await connect();
-const auth=createAuth(process.env,reserve,cooldown,isRevoked);
+const {reserve,cooldown,isRevoked,challenges}=await connect();
+const auth=createAuth(process.env,reserve,cooldown,isRevoked,challenges);
 export const server=http.createServer(async(req,res)=>{
  const send=(status,answer='')=>{
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
@@ -57,7 +66,13 @@ export const server=http.createServer(async(req,res)=>{
  }catch{return send(400);}
  try{
  const now=indiaTime();
- if(!await reserve(now.slice(0,16),5)||!await reserve(now.slice(0,10),cap)||!await reserve('cost:'+now.slice(0,10),budget,reservePrice))return send(429);
+ // Refuse a repeated submission without caching private prompts or responses.
+ const id=req.headers['idempotency-key'];
+ if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))return send(400);
+ if(!await reserve(now.slice(0,16),5))return send(429);
+ const key=createHash('sha256').update(req.headers.authorization).update(id).digest('hex');
+ if(!await reserve('chat:'+key,1))return send(409);
+ if(!await reserve(now.slice(0,10),cap)||!await reserve('cost:'+now.slice(0,10),budget,reservePrice))return send(429);
  }catch{return send(503);}
  try{
  const controller=new AbortController();

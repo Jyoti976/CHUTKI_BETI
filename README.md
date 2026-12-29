@@ -1,8 +1,12 @@
 # Chutki Beti
 
-**Internal Android trial source · 0.2.0+3 · release blocked · Jyoti976/CHUTKI_BETI**
+**Internal Android trial source · 0.2.0+4 · release blocked · Jyoti976/CHUTKI_BETI**
 
 This is development code. Read [the implementation and test report](REPORT.md) before trying it. Use fictitious records until the device and upgrade tests pass. Keep the repository private before adding the supplied portrait or distributing a trial. No payment, subscription or voice enrollment is required.
+
+See the [owner checklist, storage architecture, privacy and rollout guide](docs/OWNER-CHECKS.md) before provisioning. Use a coordinated test environment. Updated login needs a five-minute, single-use challenge tied to the installation. Chat requires an Idempotency-Key. Keep live AI off pending rotation and pricing review.
+
+Open [the synthetic Colab notebook](tools/ChutkiWake.ipynb) in a clean Python 3.12 runtime. For local use run tools/train_wake.py then tools/wake_multilingual.py in a fresh scratch directory with the pinned environment. Use tools/review_wake.py on each output. Models are for research only. Do not bundle or import them into the phone app.
 
 ## Build
 

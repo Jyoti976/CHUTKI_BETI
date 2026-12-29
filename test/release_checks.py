@@ -52,3 +52,29 @@ for code, previous in [(3,None),(3,''),(3,'2.0'),(3,'1'),(3,'3'),(3,'4'),(210000
         continue
     raise AssertionError('Unsafe version permitted')
 print('Distribution guard accepted the upgrade and rejected seven invalid inputs')
+
+from verify_release import check_permissions
+minimal={'android.permission.'+p for p in ['INTERNET','RECORD_AUDIO','FOREGROUND_SERVICE',
+    'FOREGROUND_SERVICE_MICROPHONE','POST_NOTIFICATIONS']}
+check_permissions(minimal)
+for unexpected in [minimal-{'android.permission.INTERNET'},minimal|{'android.permission.SEND_SMS'},
+                   minimal|{'vendor.dangerous.permission'}]:
+    try:
+        check_permissions(unexpected)
+    except SystemExit:
+        continue
+    raise AssertionError('Invalid APK permission accepted')
+print('APK permission allowlist checks passed')
+
+from check_distributed import inspect
+samples=[Path(__file__),Path('pubspec.yaml')]
+def lookup(tool,*args):
+    return cert if tool=='apksigner' else metadata.replace("versionCode='2'", "versionCode='%d'"%(samples.index(args[-1])+2))
+assert inspect(samples,4,pin,lookup)==3
+for files, next_code in [([],4),(samples,3)]:
+    try:
+        inspect(files,next_code,pin,lookup)
+    except SystemExit:
+        continue
+    raise AssertionError('Distribution inspection must fail closed')
+print('Supplied release comparison checks passed')

@@ -28,6 +28,9 @@ fun main() {
     verified=true
     check(gate.begin(draft.copy(recipient="x@example.org,y@example.org"),"hi-IN")==null)
     check(gate.begin(draft,"unknown")==null)
+    for (unsafe in listOf("upi://pay","Phone Pe","scan QR","रुपये भेजो")) {
+        check(gate.begin(draft.copy(text=unsafe),"hi-IN")==null)
+    }
     val old=ready()
     gate.begin(draft.copy(text="edited"),"hi-IN")
     check(!finish(old))
@@ -61,5 +64,10 @@ fun main() {
     check(finish(review))
     check(!finish(review))
     check(calls==1)
+    for (phrase in listOf("हाँ भेजो","हाँ भेज दीजिए")) {
+        response=phrase
+        check(finish(ready()))
+    }
+    check(calls==3)
     println("Native gate policy passed with synthetic turns and mock handoff")
 }

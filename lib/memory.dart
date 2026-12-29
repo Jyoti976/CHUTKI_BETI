@@ -4,7 +4,8 @@ import 'vault.dart';
 
 class Memory extends StatefulWidget {
   final Vault vault;
-  const Memory(this.vault, {super.key});
+  final String? initialNote;
+  const Memory(this.vault, {super.key, this.initialNote});
   @override
   State<Memory> createState() => _MemoryState();
 }
@@ -17,7 +18,14 @@ class _MemoryState extends State<Memory> {
   @override
   void initState() {
     super.initState();
-    load();
+    load().then((_) {
+      if (mounted &&
+          ready &&
+          widget.initialNote != null &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        write(null, widget.initialNote!);
+      }
+    });
   }
 
   Future<void> load() async {
@@ -54,8 +62,8 @@ class _MemoryState extends State<Memory> {
     if (mounted) await load();
   }
 
-  Future<void> write([Map<String, dynamic>? note]) async {
-    var text = note?['text'] as String? ?? '';
+  Future<void> write([Map<String, dynamic>? note, String pending = '']) async {
+    var text = note?['text'] as String? ?? pending;
     final save = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(

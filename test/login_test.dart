@@ -5,6 +5,34 @@ import 'package:chutki_beti/login.dart';
 import 'package:chutki_beti/vault.dart';
 
 void main() {
+  test(
+    'invalid identity and changed refresh subject cannot replace account',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final original = {
+        'subject': 'one',
+        'access': 'test',
+        'refresh': 'fake',
+        'ttl': 5,
+      };
+      final login = OnlineLogin(
+        'https://test.invalid',
+        mock: (_, __) async => {...original, 'subject': 'two'},
+      );
+      for (final bad in [
+        {'subject': ''},
+        {'subject': '../two'},
+        {'ttl': 86401},
+      ]) {
+        await expectLater(login.save({...original, ...bad}), throwsA(401));
+        expect(await secure.read(key: sessionKey), isNull);
+      }
+      await login.save(original);
+      final before = await secure.read(key: sessionKey);
+      await expectLater(login.token(), throwsA(401));
+      expect(await secure.read(key: sessionKey), before);
+    },
+  );
   for (final id in ['owner@example.org']) {
     testWidgets('Only verified $id gets a persistent session', (t) async {
       FlutterSecureStorage.setMockInitialValues({});
@@ -18,6 +46,7 @@ void main() {
           return {
             'access': 'test-access',
             'refresh': 'test-refresh',
+            'subject': 'fixture',
             'ttl': 3600,
           };
         },
@@ -67,10 +96,20 @@ void main() {
       mock: (op, data) async {
         expect(op, 'refresh');
         expect(data['refresh'], 'refresh1');
-        return {'access': 'new', 'refresh': 'refresh2', 'ttl': 3600};
+        return {
+          'access': 'new',
+          'refresh': 'refresh2',
+          'subject': 'fixture',
+          'ttl': 3600,
+        };
       },
     );
-    await login.save({'access': 'old', 'refresh': 'refresh1', 'ttl': 5});
+    await login.save({
+      'access': 'old',
+      'refresh': 'refresh1',
+      'subject': 'fixture',
+      'ttl': 5,
+    });
     expect(await login.token(), 'new');
     expect(await login.token(), 'new');
   });

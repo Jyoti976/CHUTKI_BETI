@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
-import {createAuth} from './auth.mjs';
+import {createAuth,validWindow} from './auth.mjs';
 
 const email='owner@example.org',phone='+919876543210';
 const env={AUTH_URL:'https://example.supabase.co',AUTH_PUBLISHABLE_KEY:'sb_publishable_fake',AUTH_CONTACTS:email+','+phone};
+assert.equal(validWindow(1000,999),false);
+assert.equal(validWindow(1000,300999),true);
+assert.equal(validWindow(1000,301000),false);
+let issued;
+const challenges={
+ issue: (a,d,t)=>{issued=t;},
+ lookup: ()=>issued,
+ consume: ()=>{issued=undefined;return true;}
+};
 let sent=false;
 const revoked=new Set();
 const auth=createAuth(env,async key=>{
  if(key.startsWith('revoked:'))revoked.add(key);
  return true;
-},async()=>{if(sent)return false;sent=true;return true;},key=>revoked.has(key));
+},async()=>{if(sent)return false;sent=true;return true;},key=>revoked.has(key),challenges);
 const user={id:'fixture',email,email_confirmed_at:'2026-01-01'};
 let used=false,calls=0;
 global.fetch=async(url,options)=>{
@@ -65,6 +74,7 @@ global.fetch=async(url,options)=>{
  if(url.endsWith('/verify'))return Response.json({},{status:410});
  throw Error('offline');
 };
+issued=Date.now();
 assert.equal((await request('verify',{contact:email,code:'123456'})).status,401);
 assert.equal((await request('refresh',{refresh:'fixture'})).status,503);
 assert.equal((await request('logout',{access:'fixture'})).status,200);

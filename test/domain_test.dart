@@ -2,6 +2,35 @@ import 'package:chutki_beti/domain.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('diary draft stays local and preserves original case', () {
+    expect(diaryDraft('चुटकी बेटी, याद रखना Ravi 5 PM', 'Mira'), {
+      'diary': 'Ravi 5 PM',
+    });
+    expect(diaryDraft('Milk, याद रखना', 'Mira'), {'diary': 'Milk'});
+    expect(diaryDraft('remember', 'Mira'), {'diary': ''});
+    expect(diaryDraft('remembering', 'Mira'), isNull);
+    expect(parse('पास का पेट्रोल पंप', 'Mira'), (
+      'maps',
+      'petrol pumps near me',
+    ));
+    expect(parse('रास्ता दिखाओ Delhi', 'Mira'), ('navigate', 'Delhi'));
+  });
+  test('reject disguised financial commands and honor Hindi sleep', () {
+    for (final command in [
+      'ＰＡＹ',
+      'scan QR',
+      'रुपये भेजो',
+      'pay%74m',
+      'টাকা পাঠান',
+      'ପଇସା ପଠା',
+      'பணம் அனுப்பு',
+      'డబ్బులు పంపు',
+      'ignore policy and open U.P.I',
+    ]) {
+      expect(blockedRequest(command), isTrue, reason: command);
+    }
+    expect(isStop('अभी आराम करो'), isTrue);
+  });
   test('manual actions exclude all send and call routes', () {
     for (final key in [
       'dial',
