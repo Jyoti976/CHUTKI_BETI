@@ -19,6 +19,8 @@ The isolated checkout used Flutter 3.32.8 and Corretto 17 with the unchanged loc
 
 No Android emulator or authorized phone was attached. No physical performance measurements exist. A provider account, successful request or health check does not prove numeric OTP delivery. The new client and server have not been rolled out.
 
+Android :app:processReleaseManifestForPackage, :app:compileReleaseKotlin and :app:lintRelease succeeded. The package allowlist check passed for ai.chutki.chutki_beti 0.2.0+4, min 23, target 36. Lint recorded zero errors and 16 warnings after merging the redundant v21 launch resource. Remaining warnings cover KTX idioms (5), launcher shape (5), dependency and Gradle versions (3), the two explicit storage permission removals and the API annotation of the experimental service. Check API 23 through 30 before rollout. Both 64-bit intermediate app.so files passed load alignment checks and the armv7 intermediate exists. These are compile checks only. Flutter Doctor could not confirm all SDK licenses. The installed API 36 platform and build-tools 35.0.0 worked. No signed release was built.
+
 ## Dependency and model inventory
 
 Use pubspec.lock and tools/wake-requirements.txt for versions. Flutter 3.32.8, JDK 17, SDK platform 36, build tools 35.0.0, NDK 27.0.12077973, Gradle 8.12. Node 24 uses the vendored PostgreSQL client or isolated test SQLite. See assets/MODEL-NOTICE.txt and tools/voice_assets.py for WeSpeaker and sherpa-onnx 1.12.17 pins. Runtime speech uses Android engines. The CPU-only lab uses eSpeak NG, openWakeWord 0.6.0 and ONNX Runtime Python 1.20.1 and JVM 1.17.1. Do not ship these lab models until licensing, ABI coexistence, battery, calibration and real-speech validation are complete.
