@@ -129,8 +129,9 @@ class _VoiceScreenState extends State<VoiceScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached)
+        state == AppLifecycleState.detached) {
       lock();
+    }
   }
 
   Future<bool> stillAuthorized() async {

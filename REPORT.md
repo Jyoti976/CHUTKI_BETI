@@ -13,6 +13,12 @@ The historical 0.2.0+3 report below refers to its own checkout. Follow [the curr
 7. **Settings and controls.** Hindi disclosure, typed nearby Maps searches, device-owner controls and financial denial. Settings and photos still have device scope. Remain on a single-owner phone.
 8. **Integration.** Strict final APK permission list, debuggable rejection, reviewed source at min 23 and target 36. The local distribution inspector accepts independently supplied APK paths. Never infer completeness from a directory or repository tag.
 
+## Current automated evidence
+
+The isolated checkout used Flutter 3.32.8 and Corretto 17 with the unchanged lockfile. Offline enforced resolution, Flutter analysis and all 33 tests passed. This includes diary consent, cancellation, expiry and inactive-state checks plus account-specific speaker storage. Mock payment denial, single-use OTP, retry, idempotency, logout and budget tests passed. SQLite v1 to v2 preserved the three synthetic records. PostgreSQL concurrent budget and challenge consumption passed and the cap survived restart. The JVM policy, synthetic backup, both historical signer checks, eight 64-bit native library checks, malformed version and permission tests passed. The original key signed a challenge. Both restored keystores matched the certificate pin. No key or credential belongs in this repository.
+
+No Android emulator or authorized phone was attached. No physical performance measurements exist. A provider account, successful request or health check does not prove numeric OTP delivery. The new client and server have not been rolled out.
+
 ## Dependency and model inventory
 
 Use pubspec.lock and tools/wake-requirements.txt for versions. Flutter 3.32.8, JDK 17, SDK platform 36, build tools 35.0.0, NDK 27.0.12077973, Gradle 8.12. Node 24 uses the vendored PostgreSQL client or isolated test SQLite. See assets/MODEL-NOTICE.txt and tools/voice_assets.py for WeSpeaker and sherpa-onnx 1.12.17 pins. Runtime speech uses Android engines. The CPU-only lab uses eSpeak NG, openWakeWord 0.6.0 and ONNX Runtime Python 1.20.1 and JVM 1.17.1. Do not ship these lab models until licensing, ABI coexistence, battery, calibration and real-speech validation are complete.
