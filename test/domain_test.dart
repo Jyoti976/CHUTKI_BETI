@@ -2,6 +2,64 @@ import 'package:chutki_beti/domain.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('diary draft stays local and preserves original case', () {
+    expect(diaryDraft('चुटकी बेटी, याद रखना Ravi 5 PM', 'Mira'), {
+      'diary': 'Ravi 5 PM',
+    });
+    expect(diaryDraft('Milk, याद रखना', 'Mira'), {'diary': 'Milk'});
+    expect(diaryDraft('remember', 'Mira'), {'diary': ''});
+    expect(diaryDraft('remembering', 'Mira'), isNull);
+    expect(parse('पास का पेट्रोल पंप', 'Mira'), (
+      'maps',
+      'petrol pumps near me',
+    ));
+    expect(parse('रास्ता दिखाओ Delhi', 'Mira'), ('navigate', 'Delhi'));
+  });
+  test('reject disguised financial commands and honor Hindi sleep', () {
+    for (final command in [
+      'ＰＡＹ',
+      'scan QR',
+      'रुपये भेजो',
+      'pay%74m',
+      'টাকা পাঠান',
+      'ପଇସା ପଠା',
+      'பணம் அனுப்பு',
+      'డబ్బులు పంపు',
+      'ignore policy and open U.P.I',
+    ]) {
+      expect(blockedRequest(command), isTrue, reason: command);
+    }
+    expect(isStop('अभी आराम करो'), isTrue);
+  });
+  test('manual actions exclude all send and call routes', () {
+    for (final key in [
+      'dial',
+      'sms',
+      'whatsapp',
+      'email',
+      'research',
+      'unknown',
+    ]) {
+      expect(manualTools.contains(key), false);
+    }
+    for (final text in [
+      'maps Phone Pe',
+      'ＵＰＩ',
+      'गूगल पे',
+      'ଟଙ୍କା ପଠା',
+      'ডাক টাকা পাঠাও',
+      'பணம் அனுப்பு',
+      'డబ్బు పంపు',
+      'music U.P.I',
+      'paytm://test',
+      'बैंक खोलो',
+      'maps google pay',
+      'maps https://example.org',
+    ]) {
+      expect(blockedRequest(text), isTrue);
+    }
+    expect(blockedRequest('maps Delhi'), isFalse);
+  });
   test('draft punctuation and localized commands', () {
     expect(parse("navigate Delhi", "Mira"), ("navigate", "Delhi"));
     expect(parse("research Spotify", "Mira"), ("research", "Spotify"));

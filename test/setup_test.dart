@@ -9,6 +9,27 @@ import 'package:chutki_beti/main.dart';
 import 'package:chutki_beti/vault.dart';
 
 void main() {
+  test(
+    'speaker scopes isolate accounts and never fall back after expiry',
+    () async {
+      const origin = 'https://example.invalid';
+      FlutterSecureStorage.setMockInitialValues({});
+      expect((await speakerScope(origin)).key, profileKey);
+      Future<void> login(String sub, int until) => secure.write(
+        key: sessionKey,
+        value: jsonEncode({'origin': origin, 'subject': sub, 'until': until}),
+      );
+      final expiry = DateTime.now().millisecondsSinceEpoch + 60000;
+      await login('first', expiry);
+      final first = await speakerScope(origin);
+      expect(first.key, isNot(profileKey));
+      await login('second', expiry);
+      expect((await speakerScope(origin)).key, isNot(first.key));
+      await expectLater(speakerScope('https://else.invalid'), throwsStateError);
+      await login('second', 0);
+      await expectLater(speakerScope(origin), throwsStateError);
+    },
+  );
   testWidgets('trial token survives settings reopen and can be removed', (
     t,
   ) async {
@@ -96,9 +117,14 @@ void main() {
           (w.decoration as BoxDecoration).image != null,
     );
     expect(background, findsOneWidget);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/local_auth'),
+      (call) async => true,
+    );
     await t.tap(find.byTooltip('Settings'));
     await t.pump();
     await t.pumpAndSettle();
+    expect(find.text('Assistant name'), findsOneWidget);
     final remove = find.text('Remove background photo');
     await t.pumpAndSettle();
     await t.tap(remove);
@@ -145,6 +171,7 @@ void main() {
       if (call.method == 'sampleVoice') {
         return {
           'audio': base64Encode(Uint8List(128000)),
+          'model': speakerVersion,
           'digest': 's${++n}',
           'vector': List.filled(256, 1.0),
           'levels': List.filled(32, 50),

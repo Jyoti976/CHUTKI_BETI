@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'vault.dart';
 
@@ -20,6 +21,19 @@ class OnlineLogin {
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final req = await http.postUrl(uri.resolve('/auth/$op'));
+      if (op == 'send' || op == 'verify') {
+        const key = 'otp.install.v1';
+        var device = await secure.read(key: key);
+        if (device == null) {
+          final random = Random.secure();
+          device = List.generate(
+            16,
+            (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+          ).join();
+          await secure.write(key: key, value: device);
+        }
+        req.headers.set('X-Install-Id', device);
+      }
       req.followRedirects = false;
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(data));
@@ -37,10 +51,21 @@ class OnlineLogin {
     final access = response['access'] as String;
     final refresh = response['refresh'] as String;
     final ttl = response['ttl'] as int;
-    if (access.isEmpty || refresh.isEmpty || ttl <= 0) throw 401;
+    final subject = response['subject'];
+    if (subject is! String ||
+        !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(subject) ||
+        access.isEmpty ||
+        access.length > 4096 ||
+        refresh.isEmpty ||
+        refresh.length > 4096 ||
+        ttl <= 0 ||
+        ttl > 86400) {
+      throw 401;
+    }
     await secure.write(
       key: sessionKey,
       value: jsonEncode({
+        'subject': response['subject'],
         'access': access,
         'refresh': refresh,
         'origin': origin,
@@ -50,7 +75,7 @@ class OnlineLogin {
     return access;
   }
 
-  static Future<String?>? renewing;
+  static final renewing = <String, Future<String?>>{};
   Future<String?> token() async {
     final raw = await secure.read(key: sessionKey);
     if (raw == null) return secure.read(key: 'token');
@@ -59,21 +84,22 @@ class OnlineLogin {
     if (session['until'] > DateTime.now().millisecondsSinceEpoch + 60000) {
       return session['access'];
     }
-    return renewing ??= renew(
-      raw,
-      session['refresh'],
-    ).whenComplete(() => renewing = null);
+    return renewing[raw] ??= renew(raw, session['refresh']).whenComplete(() {
+      renewing.remove(raw);
+    });
   }
 
   Future<String?> renew(String raw, String refresh) async {
     final data = await call('refresh', {'refresh': refresh});
     if (await secure.read(key: sessionKey) != raw) return null;
+    final old = jsonDecode(raw)['subject'];
+    if (old == null || old != data['subject']) throw 401;
     return save(data);
   }
 
   Future<bool> disconnect() async {
     try {
-      await renewing;
+      await Future.wait(renewing.values.toList());
     } catch (_) {}
     final raw = await secure.read(key: sessionKey);
     await secure.delete(key: sessionKey);
@@ -93,7 +119,8 @@ class OnlineLogin {
 
 class LoginPanel extends StatefulWidget {
   final OnlineLogin login;
-  const LoginPanel(this.login, {super.key});
+  final VoidCallback? onSessionChanged;
+  const LoginPanel(this.login, {super.key, this.onSessionChanged});
   @override
   State<LoginPanel> createState() => _LoginPanelState();
 }
@@ -138,12 +165,8 @@ class _LoginPanelState extends State<LoginPanel> {
         await secure.write(key: 'token', value: value);
         saved = true;
       } else if (contact == null) {
-        final id = value.contains('@')
-            ? value.toLowerCase()
-            : value.replaceAll(RegExp(r'[ ()-]'), '');
-        if (!RegExp(
-          r'^(?:[^\s@]+@[^\s@]+\.[^\s@]+|\+[1-9]\d{7,14})$',
-        ).hasMatch(id)) {
+        final id = value.toLowerCase();
+        if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(id)) {
           throw 400;
         }
         await widget.login.call('send', {'contact': id});
@@ -154,14 +177,15 @@ class _LoginPanelState extends State<LoginPanel> {
           'contact': contact!,
           'code': value,
         });
+        if (!mounted) return;
         await widget.login.save(result);
         saved = true;
       }
+      if (mounted && saved) widget.onSessionChanged?.call();
       if (mounted) field.clear();
     } catch (e) {
       error = switch (e) {
-        400 =>
-          contact == null ? 'ईमेल या देश कोड सहित नंबर जाँचें।' : 'OTP जाँचें।',
+        400 => contact == null ? 'ईमेल जाँचें।' : 'OTP जाँचें।',
         401 => 'OTP गलत है, समाप्त हुआ या खाता अधिकृत नहीं है।',
         429 => 'कुछ देर बाद फिर कोशिश करें।',
         501 => 'SMS अभी उपलब्ध नहीं है। ईमेल चुनें।',
@@ -194,7 +218,9 @@ class _LoginPanelState extends State<LoginPanel> {
     if (!mounted || ok != true) return;
     setState(() => busy = true);
     try {
+      final onChange = widget.onSessionChanged;
       final revoked = await widget.login.disconnect();
+      onChange?.call();
       saved = false;
       legacy = false;
       contact = null;
@@ -226,13 +252,13 @@ class _LoginPanelState extends State<LoginPanel> {
           enableSuggestions: false,
           keyboardType: contact != null
               ? TextInputType.number
-              : TextInputType.text,
+              : TextInputType.emailAddress,
           obscureText: legacy || contact != null,
           decoration: InputDecoration(
             labelText: legacy
                 ? 'Trial access token'
                 : contact == null
-                ? 'Email or mobile (+91…)'
+                ? 'Email'
                 : 'OTP',
           ),
           onSubmitted: (_) => submit(),
@@ -248,20 +274,22 @@ class _LoginPanelState extends State<LoginPanel> {
           ),
         ),
         TextButton(
-          onPressed: () => setState(() {
-            field.clear();
-            error = null;
-            if (contact != null) {
-              contact = null;
-            } else {
-              legacy = !legacy;
-            }
-          }),
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  field.clear();
+                  error = null;
+                  if (contact != null) {
+                    contact = null;
+                  } else {
+                    legacy = !legacy;
+                  }
+                }),
           child: Text(
             contact != null
                 ? 'Change / resend'
                 : legacy
-                ? 'Email or mobile'
+                ? 'Email'
                 : 'Existing trial access',
           ),
         ),

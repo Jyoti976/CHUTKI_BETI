@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:cryptography/cryptography.dart' show Sha256;
+import 'login.dart' show sessionKey;
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -8,7 +11,13 @@ import 'vault.dart';
 const voiceChannel = MethodChannel('chutki/actions');
 String? wakeCommand(String heard, String name) {
   final text = heard.trim();
-  for (final alias in {
+  final aliases = {
+    'Hey $name',
+    'Hey Chutki Beti',
+    'Hey Chutki',
+    'हे चुटकी बेटी',
+    'हे चुटकी',
+    'मेरी प्यारी चुटकी',
     name,
     'Chutki Beti',
     'चुटकी बेटी',
@@ -18,7 +27,8 @@ String? wakeCommand(String heard, String name) {
     'চুটকি',
     'சுட்கி',
     'చుట్కీ',
-  }) {
+  }.toList()..sort((a, b) => b.length.compareTo(a.length));
+  for (final alias in aliases) {
     if (alias.isEmpty) continue;
     final match = RegExp(
       "^${RegExp.escape(alias)}"
@@ -43,7 +53,12 @@ double similarity(List a, List b) {
   return score.isFinite ? score : -1;
 }
 
+const speakerVersion = 'wespeaker-resnet34-LM-f0c48c29';
 bool voiceMatches(List samples, Map candidate) {
+  if (candidate['model'] != speakerVersion ||
+      samples.any((s) => s['model'] != speakerVersion)) {
+    return false;
+  }
   if (samples.isEmpty ||
       samples.any((s) => s['digest'] == candidate['digest'])) {
     return false;
@@ -54,7 +69,8 @@ bool voiceMatches(List samples, Map candidate) {
 }
 
 class VoiceScreen extends StatefulWidget {
-  const VoiceScreen({super.key});
+  final String origin;
+  const VoiceScreen({super.key, this.origin = ''});
   @override
   State<VoiceScreen> createState() => _VoiceScreenState();
 }
@@ -75,7 +91,58 @@ List<Map> decodeProfile(String? raw) {
   return samples.toList();
 }
 
-class _VoiceScreenState extends State<VoiceScreen> {
+// The existing device-only enrollment stays under its original key.
+Future<({String key, int? until})> speakerScope(String origin) async {
+  final raw = await secure.read(key: sessionKey);
+  if (raw == null) return (key: profileKey, until: null);
+  final data = jsonDecode(raw);
+  final sub = data['subject'];
+  final expiry = data['until'];
+  if (origin.isEmpty ||
+      data['origin'] != origin ||
+      sub is! String ||
+      !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(sub) ||
+      expiry is! int ||
+      expiry <= DateTime.now().millisecondsSinceEpoch) {
+    throw StateError('Locked');
+  }
+  final hash = await Sha256().hash(utf8.encode('$origin/$sub'));
+  return (key: '$profileKey.${base64UrlEncode(hash.bytes)}', until: expiry);
+}
+
+class _VoiceScreenState extends State<VoiceScreen> with WidgetsBindingObserver {
+  Timer? expiry;
+  String? storeKey;
+  void lock() {
+    if (!mounted) return;
+    epoch++;
+    expiry?.cancel();
+    cancel();
+    setState(() {
+      storeKey = null;
+      samples.clear();
+      recording = playing = busy = review = false;
+      status = 'प्रोफ़ाइल लॉक है। फिर से पहचान की पुष्टि करें।';
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      lock();
+    }
+  }
+
+  Future<bool> stillAuthorized() async {
+    try {
+      final current = await speakerScope(widget.origin);
+      if (mounted && storeKey == current.key) return true;
+    } catch (_) {}
+    lock();
+    return false;
+  }
+
   List<Map> samples = [];
   bool busy = true,
       review = false,
@@ -87,16 +154,34 @@ class _VoiceScreenState extends State<VoiceScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     load();
   }
 
   Future<void> load() async {
+    final id = epoch;
     try {
-      samples = decodeProfile(await secure.read(key: profileKey));
+      final scope = await speakerScope(widget.origin);
+      final stored = await secure.read(key: scope.key);
+      if (!mounted || id != epoch) return;
+      final ms = scope.until == null
+          ? 180000
+          : min(180000, scope.until! - DateTime.now().millisecondsSinceEpoch);
+      if (ms <= 0) {
+        lock();
+        return;
+      }
+      storeKey = scope.key;
+      expiry = Timer(Duration(milliseconds: ms), lock);
+      samples = decodeProfile(stored);
       status = samples.isEmpty
           ? 'Register दबाकर अपना पहला वाक्य बोलें।'
           : 'Check में नमूने सुनें या नई आवाज़ मिलाएँ।';
     } catch (_) {
+      if (storeKey == null) {
+        lock();
+        return;
+      }
       damaged = true;
       status = 'प्रोफ़ाइल पढ़ नहीं पाए। फिर कोशिश करें या Delete से हटाएँ।';
     }
@@ -114,6 +199,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
     epoch++;
     cancel();
     samples.clear();
+    expiry?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -137,11 +224,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
       ) ??
       false;
   Future<void> save(List<Map> next) async {
+    final id = epoch;
+    if (!await stillAuthorized() || id != epoch) return;
     if (next.isEmpty) {
-      await secure.delete(key: profileKey);
+      await secure.delete(key: storeKey!);
     } else {
-      await secure.write(key: profileKey, value: jsonEncode(next));
+      await secure.write(key: storeKey!, value: jsonEncode(next));
     }
+    if (!mounted || id != epoch) return;
     samples = next;
     damaged = false;
     review = next.isNotEmpty;
@@ -174,6 +264,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         options: const AuthenticationOptions(biometricOnly: true),
       );
       if (!current()) return;
+      if (!await stillAuthorized() || !current()) return;
       if (!authorized) {
         status = 'पहचान की पुष्टि नहीं हुई।';
         return;
@@ -182,6 +273,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         await save(
           index == null ? <Map>[] : (List<Map>.of(samples)..removeAt(index)),
         );
+        if (!current()) return;
         status = index == null
             ? 'प्रोफ़ाइल हटा दी गई।'
             : 'नमूना हट गया। बाकी ${samples.length}/3।';
@@ -208,6 +300,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         'Start microphone',
       );
       if (!current()) return;
+      if (!await stillAuthorized() || !current()) return;
       if (!consent ||
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
         status = 'रद्द किया गया।';
@@ -218,13 +311,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
         status = 'माइक चालू • 4 सेकंड बोलें…';
       });
       final sample = await voiceChannel
-          .invokeMapMethod<String, dynamic>('sampleVoice')
+          .invokeMapMethod<String, dynamic>('sampleVoice', {
+            'enrolling': enrolling,
+          })
           .timeout(const Duration(seconds: 16));
       if (!current()) return;
       setState(() {
         recording = false;
       });
       if (sample == null ||
+          sample['model'] != speakerVersion ||
           sample['digest'] is! String ||
           sample['vector'] is! List ||
           similarity(sample['vector'], sample['vector']) < .99) {
@@ -255,6 +351,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         return;
       }
       await save([...samples, sample]);
+      if (!current()) return;
       status = 'नमूना ${samples.length}/3 सेव हुआ।';
     } catch (e) {
       if (current()) {
@@ -343,7 +440,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Semantics(liveRegion: true, child: Text(status)),
         ),
-        if (playing || recording)
+        if (storeKey == null)
+          const SizedBox.shrink()
+        else if (playing || recording)
           FilledButton(
             onPressed: () async {
               epoch++;
@@ -395,7 +494,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         ],
         const SizedBox(height: 10),
         const Text(
-          'आवाज़ की तुलना प्रयोगात्मक है। इससे पहचान की पुष्टि या फ़ोन अनलॉक नहीं होता।',
+          'लॉगिन और ऑफलाइन प्रोफ़ाइल अलग हैं। पुराने नमूने मूल ऑफलाइन प्रोफ़ाइल में रहेंगे। आवाज़ की तुलना प्रयोगात्मक है। इससे पहचान की पुष्टि या फ़ोन अनलॉक नहीं होता।',
         ),
       ],
     ),

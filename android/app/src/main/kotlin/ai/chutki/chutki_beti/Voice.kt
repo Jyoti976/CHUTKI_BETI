@@ -52,7 +52,7 @@ class Voice(private val activity: Activity) {
         runCatching { recorder?.stop() }
     }
 
-    fun sample(reply: MethodChannel.Result) {
+    fun sample(reply: MethodChannel.Result, enrolling: Boolean) {
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 96)
             reply.error("permission","Grant microphone access, then retry",null)
@@ -108,11 +108,18 @@ class Voice(private val activity: Activity) {
                         check(model.isReady(stream))
                         val vec=model.compute(stream)
                         check(vec.size==256 && vec.all{it.isFinite()})
+                        val sample = mutableMapOf<String,Any>("levels" to peaks.map { it*100/32768 },
+                            "vector" to vec.map{it.toDouble()},
+                            "model" to "wespeaker-resnet34-LM-f0c48c29",
+                            "digest" to android.util.Base64.encodeToString(digest.digest(),2))
+                        vec.fill(0f)
+                        if(enrolling){
                         val raw = java.nio.ByteBuffer.allocate(pcm.size*2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                         raw.asShortBuffer().put(pcm)
-                        val audio = android.util.Base64.encodeToString(raw.array(),2)
+                        sample["audio"] = android.util.Base64.encodeToString(raw.array(),2)
                         raw.array().fill(0)
-                        mapOf("audio" to audio,"levels" to peaks.map { it*100/32768 }, "vector" to vec.map{it.toDouble()},"digest" to android.util.Base64.encodeToString(digest.digest(),2))
+                        }
+                        sample
                     } finally {stream.release()}
                 } finally {model.release()}
             }

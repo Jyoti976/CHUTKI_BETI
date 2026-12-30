@@ -1,7 +1,7 @@
 <manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
-    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -10,7 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/private_data_rules" android:usesCleartextTraffic="false"
         android:label="Chutki Beti"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -49,14 +50,17 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <package android:name="com.android.documentsui"/>
+        <package android:name="com.google.android.documentsui"/>
         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="content"/></intent>
         <intent><action android:name="android.intent.action.INSERT"/><data android:scheme="content"/></intent>
-        <intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent>
-        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="mailto"/></intent>
-        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>
         <intent><action android:name="android.speech.RecognitionService"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
         <package android:name="com.instagram.android"/>
+        <package android:name="com.google.android.apps.maps"/>
+        <package android:name="com.spotify.music"/>
+        <intent><action android:name="android.settings.SETTINGS"/></intent>
+        <intent><action android:name="android.settings.APPLICATION_DETAILS_SETTINGS"/><data android:scheme="package"/></intent>
         <package android:name="com.facebook.katana"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

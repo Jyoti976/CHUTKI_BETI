@@ -53,6 +53,7 @@ bool isStop(String s) => const {
   'रुक जाओ',
   'बंद करो',
   'सो जाओ',
+  'अभी आराम करो',
   'रद्द करो',
   'থামো',
   'বাতিল',
@@ -68,6 +69,15 @@ bool isStop(String s) => const {
 (String, String)? parse(String input, String name) {
   final raw = input.trim();
   final s = normalize(raw, name).replaceFirst(RegExp(r'^open '), '');
+  const nearby = {
+    'पास का पेट्रोल पंप': 'petrol pumps near me',
+    'nearby petrol pumps': 'petrol pumps near me',
+    'पास का रेस्टोरेंट': 'restaurants near me',
+    'nearby restaurants': 'restaurants near me',
+    'पास में पीने का पानी': 'drinking water near me',
+    'nearby drinking water': 'drinking water near me',
+  };
+  if (nearby.containsKey(s)) return ('maps', nearby[s]!);
   const exact = {
     'कॉन्टैक्ट खोलो': 'contacts',
     'संपर्क खोलो': 'contacts',
@@ -93,6 +103,7 @@ bool isStop(String s) => const {
   if (exact.containsKey(s)) return (exact[s]!, '');
   if (actions.containsKey(s)) return (s, '');
   const args = {
+    'रास्ता दिखाओ': 'navigate',
     'navigate': 'navigate',
     'research': 'research',
     'google maps': 'maps',
@@ -168,6 +179,27 @@ bool validGstin(String s) {
   return digits[(36 - sum % 36) % 36] == s[14];
 }
 
+// Keep a recognized diary request off the network even if its body is empty.
+Map<String, dynamic>? diaryDraft(String input, String name) {
+  final aliases = {name.trim(), 'Chutki Beti', 'Chutki', 'चुटकी बेटी', 'चुटकी'}
+    ..remove('');
+  final prefix = aliases.map(RegExp.escape).join('|');
+  final cleaned = input.trim().replaceFirst(
+    RegExp('^(?:$prefix)[ ,]+', caseSensitive: false),
+    '',
+  );
+  final match = RegExp(
+    r'^(?:याद रखना|याद रखो|remember)(?:[\s,:।]+|$)',
+    caseSensitive: false,
+  ).firstMatch(cleaned);
+  if (match != null) return {'diary': cleaned.substring(match.end).trim()};
+  final end = RegExp(
+    r'[\s,।]+(?:याद रखना|याद रखो|remember it)[.!।]*$',
+    caseSensitive: false,
+  ).firstMatch(cleaned);
+  return end == null ? null : {'diary': cleaned.substring(0, end.start).trim()};
+}
+
 Map<String, dynamic>? ledgerDraft(String s) {
   final search = RegExp(r'^(?:records for|हिसाब दिखाओ) (.+)$').firstMatch(s);
   if (search != null) return {'query': search[1]};
@@ -192,4 +224,47 @@ Map<String, dynamic>? ledgerDraft(String s) {
     };
   }
   return null;
+}
+
+const manualTools = {
+  'maps',
+  'navigate',
+  'contacts',
+  'calendar',
+  'reminder',
+  'music',
+  'facebook',
+  'instagram',
+  'settings',
+  'files',
+};
+
+bool blockedRequest(String text) {
+  if (RegExp(
+    r'[\x00-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]|://|www\.|[a-z]+:',
+    caseSensitive: false,
+  ).hasMatch(text)) {
+    return true;
+  }
+  final normalized = String.fromCharCodes(
+    text.runes.map((r) => r >= 0xff01 && r <= 0xff5e ? r - 0xfee0 : r),
+  );
+  if (RegExp(
+    r'[\p{Cf}\p{Cc}]|%[a-fA-F0-9]{2}|[a-zA-Z]+:|www\.',
+    unicode: true,
+    caseSensitive: false,
+  ).hasMatch(normalized)) {
+    return true;
+  }
+  final compact = normalized.toLowerCase().replaceAll(
+    RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true),
+    '',
+  );
+  return RegExp(
+        'scanqr|payqr|qrcodepayment|paylink|sendcash|sendrupees|netbanking|stockmarket|पैसेभेजो|पैसाभेज|रुपयेभेज|रुपएभेज|पैसाट्रांसफर|पैसेट्रांसफर|क्यूआरकोड|पेकरो|ପଇସାପଠା|টাকাপাঠান|பணம்அனுப்ப|డబ్బులుపంప|upi|paytm|phonepe|gpay|googlepay|payment|wallet|bank|transfer|invest|trading|broker|bitcoin|sendmoney|crypto|यूपीआई|फोनपे|गूगलपे|ପେମେଣ୍ଟ|ଟଙ୍କାପଠା|টাকাপাঠাও|பணம்அனுப்பு|డబ్బుపంపు|भुगतान|बैंक|पैसेभेज|पेमेंट|ବ୍ୟାଙ୍କ|ব্যাংক|வங்கி|బ్యాంకు',
+      ).hasMatch(compact) ||
+      RegExp(
+        r'\b(pay|trade|send money)\b',
+        caseSensitive: false,
+      ).hasMatch(normalized);
 }

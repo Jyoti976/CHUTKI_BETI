@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'domain.dart';
 import 'vault.dart';
+import 'memory.dart';
 
 typedef RecordMap = Map<String, dynamic>;
 
@@ -11,7 +13,8 @@ class Books extends StatefulWidget {
   final Vault vault;
   final String folder;
   final RecordMap? draft;
-  const Books(this.vault, this.folder, {super.key, this.draft});
+  final DateTime? expires;
+  const Books(this.vault, this.folder, {super.key, this.draft, this.expires});
   @override
   State<Books> createState() => _BooksState();
 }
@@ -20,14 +23,29 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
   String book = 'Personal', query = '';
   List<RecordMap> rows = [];
   bool locked = false;
+  Timer? deadline;
+  void lock() {
+    if (!mounted || locked) return;
+    locked = true;
+    rows.clear();
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    const limit = Duration(minutes: 5);
+    final remaining = widget.expires?.difference(DateTime.now()) ?? limit;
+    deadline = Timer(remaining < limit ? remaining : limit, lock);
     final draft = widget.draft;
     if (draft != null) {
       query = draft['query'] ?? '';
-      if (!draft.containsKey('query')) {
+      if (draft.containsKey('diary')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !locked) memory(draft['diary'] as String);
+        });
+      } else if (!draft.containsKey('query')) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !locked) {
             edit(draft);
@@ -35,20 +53,48 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
         });
       }
     }
-    reload();
+    if (draft == null) {
+      startSection();
+    } else {
+      reload();
+    }
+  }
+
+  void memory([String? pending]) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Memory(widget.vault, initialNote: pending),
+      ),
+    );
+  }
+
+  Future<void> startSection() async {
+    try {
+      final prefs = await widget.vault.read('Learning');
+      if (!mounted || locked || prefs.isEmpty) return;
+      final section = prefs.single['shortcut'];
+      if (section == shortcuts[1]) memory();
+      if (section == shortcuts[2]) setState(() => book = 'Invoices');
+    } catch (_) {
+      if (mounted) info('Preference unavailable');
+    } finally {
+      if (mounted && !locked) await reload();
+    }
   }
 
   @override
   void dispose() {
+    deadline?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && mounted) {
-      locked = true;
-      Navigator.of(context).popUntil((route) => route.isFirst);
+    if (state != AppLifecycleState.resumed ||
+        (widget.expires != null && !widget.expires!.isAfter(DateTime.now()))) {
+      lock();
     }
   }
 
@@ -62,7 +108,7 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
     final key = book;
     try {
       final data = await widget.vault.read(key);
-      if (mounted && key == book) setState(() => rows = data);
+      if (mounted && !locked && key == book) setState(() => rows = data);
     } catch (_) {
       info('Cannot decrypt records. No data was reset.');
     }
@@ -171,8 +217,8 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
                         }
                         if (f == 'GST % (optional)' && v.isEmpty) return null;
                         if (v.isEmpty) return 'Required';
-                        if (invoice && v.contains(RegExp(r'[^ -~]'))) {
-                          return 'Use Latin PDF text (ASCII)';
+                        if (invoice && !validInvoiceText(v)) {
+                          return 'Unsupported character or invisible control';
                         }
                         if (f == 'Number' &&
                             rows.any(
@@ -288,7 +334,15 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
   }
 
   Future<void> preview(RecordMap row) async {
-    final bytes = await invoicePdf(row);
+    late final Uint8List bytes;
+    try {
+      bytes = await invoicePdf(row);
+    } catch (_) {
+      if (mounted && !locked) {
+        info('PDF unavailable. Check text and installed language fonts.');
+      }
+      return;
+    }
     if (!mounted || locked) return;
     final folder = widget.folder;
     await Navigator.push(
@@ -342,7 +396,16 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
           },
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Private records')),
+      appBar: AppBar(
+        title: const Text('Private records'),
+        actions: [
+          IconButton(
+            tooltip: 'Diary and learning memory',
+            onPressed: memory,
+            icon: const Icon(Icons.menu_book),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => edit(),
         child: const Icon(Icons.add),
@@ -414,13 +477,49 @@ class _BooksState extends State<Books> with WidgetsBindingObserver {
   }
 }
 
+bool validInvoiceText(String text) =>
+    text.isNotEmpty &&
+    text.length <= 100 &&
+    !RegExp(
+      r'[^ -~\u0900-\u09ff\u0b00-\u0c7f₹]|[\p{Cc}\p{Cf}]',
+      unicode: true,
+    ).hasMatch(text);
+
 Future<Uint8List> invoicePdf(RecordMap r) async {
+  final fields = [
+    for (final key in ['Number', 'Business', 'Customer', 'Item', 'date'])
+      r[key] as String,
+  ];
+  if (!fields.every(validInvoiceText)) throw const FormatException();
   final gst = r['GST % (optional)'] as String;
   final bill = Bill(
     int.parse(r['Quantity']),
     paise(r['Rate']),
     gst.isEmpty ? 0 : paise(gst),
   );
+  if (fields.any((value) => value.contains(RegExp(r'[^ -~]')))) {
+    final lines = <String>[
+      'INVOICE   #${r["Number"]}',
+      r['date'],
+      'From: ${r["Business"]}',
+      if (gst.isNotEmpty) 'GSTIN: ${r["GSTIN (if taxed)"]}',
+      'Bill to: ${r["Customer"]}',
+      'Item: ${r["Item"]}',
+      'Quantity: ${r["Quantity"]}    Rate: INR ${r["Rate"]}',
+      'Subtotal: INR ${money(bill.subtotal)}',
+      if (gst.isNotEmpty) 'GST ($gst%): INR ${money(bill.tax)}',
+      'Grand total: INR ${money(bill.total)}',
+    ];
+    final result = await const MethodChannel(
+      'chutki/actions',
+    ).invokeMethod<Uint8List>('invoicePdf', {'lines': lines});
+    if (result == null ||
+        result.length < 5 ||
+        String.fromCharCodes(result.take(5)) != '%PDF-') {
+      throw const FormatException();
+    }
+    return result;
+  }
   final doc = pw.Document();
   doc.addPage(
     pw.MultiPage(

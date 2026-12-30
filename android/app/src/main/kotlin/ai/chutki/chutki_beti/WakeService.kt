@@ -122,11 +122,16 @@ class WakeService : Service() {
         getSystemService(NotificationManager::class.java).notify(976,notification())
         schedule(500)
     }
+    private fun audioIdle():Boolean {
+        val audio=getSystemService(android.media.AudioManager::class.java)
+        return !audio.isMusicActive && audio.mode==android.media.AudioManager.MODE_NORMAL
+    }
     private fun schedule(delay: Long) {
         val id = ++generation
         handler.postDelayed({
             if(id != generation) return@postDelayed
             if(!allowed()) { pause(); return@postDelayed }
+            if(!audioIdle()){ until=0L; pending=null; schedule(2000); return@postDelayed }
             if(speaker?.isSpeaking == true) { schedule(500); return@postDelayed }
             try {
                 val sr = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { recognizer = it }
@@ -166,7 +171,7 @@ class WakeService : Service() {
         },delay)
     }
     private fun say(text: String) {
-        if(allowed()) speaker?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"wake")
+        if(allowed() && audioIdle()) speaker?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"wake")
     }
     private fun updateStatus() {
         getSystemService(NotificationManager::class.java).notify(976, notification())
@@ -179,13 +184,16 @@ class WakeService : Service() {
         until = 0L
         pending = null
         val hindi = locale.language=="hi"
-        when(command.lowercase()) {
-            "माइक बंद करो","माइक्रोफोन बंद करो","stop microphone","turn off microphone" -> {
+        when {
+            command.lowercase() in setOf("माइक बंद करो","माइक्रोफोन बंद करो","stop microphone","turn off microphone") -> {
                 finishWake()
                 return
             }
-            "sleep","stop","cancel","सो जाओ","चुप हो जाओ","बंद करो","रुको","रुक जाओ","रद्द करो","থামো","ରୁହ","ఆపు","நிறுத்து" -> speaker?.stop()
-            "" -> {
+            WakeWords.isStop(command) -> {
+                speaker?.stop()
+                updateStatus()
+            }
+            command.lowercase() in setOf("","जाग जाओ","सुनो","wake up") -> {
                 until=now+16000
                 say(when(locale.language) {
                     "hi" -> "जी, बोलिए।"
@@ -197,11 +205,11 @@ class WakeService : Service() {
                 })
                 handler.postDelayed({ if(!paused && until<=SystemClock.elapsedRealtime()) updateStatus() },16100)
             }
-            "समय बताओ","कितने बजे हैं","टाइम बताओ","what time is it","time" ->
+            command.lowercase() in setOf("समय बताओ","कितने बजे हैं","टाइम बताओ","what time is it","time") ->
                 say(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT,locale).format(java.util.Date()))
-            "आज की तारीख बताओ","आज कौन सा दिन है","date","what is the date" ->
+            command.lowercase() in setOf("आज की तारीख बताओ","आज कौन सा दिन है","date","what is the date") ->
                 say(java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL,locale).format(java.util.Date()))
-            "बैटरी कितनी है","battery","battery level" -> {
+            command.lowercase() in setOf("बैटरी कितनी है","battery","battery level") -> {
                 val percent=getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 if(percent in 0..100) say("$percent%")
             }

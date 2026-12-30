@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
-import {createAuth} from './auth.mjs';
+import {createAuth,validWindow} from './auth.mjs';
 
 const email='owner@example.org',phone='+919876543210';
 const env={AUTH_URL:'https://example.supabase.co',AUTH_PUBLISHABLE_KEY:'sb_publishable_fake',AUTH_CONTACTS:email+','+phone};
-const auth=createAuth(env,async()=>true);
-const user={email,email_confirmed_at:'2026-01-01'};
+assert.equal(validWindow(1000,999),false);
+assert.equal(validWindow(1000,300999),true);
+assert.equal(validWindow(1000,301000),false);
+let issued;
+const challenges={
+ issue: (a,d,t)=>{issued=t;},
+ lookup: ()=>issued,
+ consume: ()=>{issued=undefined;return true;}
+};
+let sent=false;
+const revoked=new Set();
+const auth=createAuth(env,async key=>{
+ if(key.startsWith('revoked:'))revoked.add(key);
+ return true;
+},async()=>{if(sent)return false;sent=true;return true;},key=>revoked.has(key),challenges);
+const user={id:'fixture',email,email_confirmed_at:'2026-01-01'};
 let used=false,calls=0;
 global.fetch=async(url,options)=>{
  calls++;
@@ -20,6 +34,8 @@ global.fetch=async(url,options)=>{
 };
 async function request(op,data,provider=auth){
  const req=Readable.from([JSON.stringify(data)]);
+ req.headers={'x-install-id':'0'.repeat(32)};
+ req.socket={remoteAddress:'127.0.0.1'};
  req.url='/auth/'+op;
  let status,result;
  await provider.handle(req,{writeHead(n){status=n;},end(value){result=JSON.parse(value);}});
@@ -32,6 +48,7 @@ assert.equal((await request('send',{contact:email})).status,200);
 assert.equal((await request('verify',{contact:email,code:'000000'})).status,401);
 assert.equal((await request('verify',{contact:email,code:'123456'})).result.access,'eyJfake.body.sig');
 assert.equal((await request('verify',{contact:email,code:'123456'})).status,401);
+assert.equal((await request('send',{contact:email})).status,429);
 assert.equal(await auth.authorized('eyJfake.body.sig'),true);
 user.email_confirmed_at=null;
 assert.equal(await auth.authorized('eyJfake.body.sig'),false);
@@ -44,25 +61,30 @@ const template=readFileSync(new URL('./email-otp.html',import.meta.url),'utf8');
 assert.equal(template.split('{{ .Token }}').length,2);
 assert.doesNotMatch(template,/ConfirmationURL|href=|src=/);
 
-// Owner-only SMS trial with a simulated provider. No real SMS or test bypass.
-const smsAuth=createAuth({...env,AUTH_CONTACTS:phone,AUTH_SMS:'yes'},async()=>true);
-let sent=0;
+const disabled=createAuth({...env,AUTH_SMS:'yes'},async()=>true);
+assert.equal((await request('send',{contact:phone},disabled)).status,501);
+let loggedOut=false;
 global.fetch=async(url,options)=>{
- const body=JSON.parse(options.body);
- if(url.endsWith('/otp')){
-   assert.deepEqual(body,{phone,create_user:true});
-   sent++;
-   return Response.json({});
+ assert.equal(options.redirect,'error');
+ if(url.endsWith('/logout?scope=local')){
+   assert.equal(options.headers.Authorization,'Bearer fixture');
+   loggedOut=true;
+   return new Response(null,{status:204});
  }
- assert.equal(body.type,'sms');
- assert.equal(body.phone,phone);
- if(body.token!=='123456')return Response.json({},{status:403});
- return Response.json({user:{phone:phone.slice(1),phone_confirmed_at:'2026-01-01'},access_token:'mock',refresh_token:'mock-refresh',expires_in:3600});
+ if(url.endsWith('/verify'))return Response.json({},{status:410});
+ throw Error('offline');
 };
-await request('send',{contact:'+919000000001'},smsAuth);
-assert.equal(sent,0);
-assert.equal((await request('send',{contact:phone},smsAuth)).status,200);
-assert.equal(sent,1);
-assert.equal((await request('verify',{contact:phone,code:'000000'},smsAuth)).status,401);
-assert.equal((await request('verify',{contact:phone,code:'123456'},smsAuth)).result.access,'mock');
-console.log('Owner-only simulated SMS checks passed');
+issued=Date.now();
+assert.equal((await request('verify',{contact:email,code:'123456'})).status,401);
+assert.equal((await request('refresh',{refresh:'fixture'})).status,503);
+assert.equal((await request('logout',{access:'fixture'})).status,200);
+assert.equal(loggedOut,true);
+console.log('Mock expiry, network failure and logout passed');
+
+user.email_confirmed_at='2026-01-01';
+global.fetch=async url=>url.endsWith('/user')?Response.json(user):new Response(null,{status:204});
+assert.equal(await auth.authorized('eyJfake.body.sig'),true);
+assert.equal((await request('logout',{access:'eyJfake.body.sig'})).status,200);
+assert.equal(await auth.authorized('eyJfake.body.sig'),false);
+assert.equal(await auth.authorized('eyJother.body.sig'),true);
+console.log('Revoked bearer denied despite successful provider user lookup');

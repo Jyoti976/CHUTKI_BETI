@@ -14,6 +14,50 @@ void main() {
     await Vault.indexBooks(db);
     vault = Vault(db, await AesGcm.with256bits().newSecretKey());
   });
+  test('learning reset preserves diary and accounts', () async {
+    await vault.save('Diary', {'text': 'private fixture'});
+    await vault.save('Personal', {'Amount': '2'});
+    await vault.prefer(shortcuts.first);
+    await vault.prefer(shortcuts.last);
+    expect((await vault.read('Learning')).single['shortcut'], shortcuts.last);
+    await expectLater(
+      vault.prefer('send without confirmation'),
+      throwsArgumentError,
+    );
+    await vault.prefer(null);
+    expect(await vault.read('Learning'), isEmpty);
+    expect((await vault.read('Diary')).single['text'], 'private fixture');
+    expect((await vault.read('Personal')).single['Amount'], '2');
+  });
+  test(
+    'diary backup authenticates, preserves Unicode and refuses overwrite',
+    () async {
+      await vault.save('Diary', {'text': 'पहला'});
+      await vault.save('Diary', {'text': 'ଦ୍ୱିତୀୟ'});
+      final data = await vault.exportDiary();
+      expect(await vault.reviewDiary(data), ['ଦ୍ୱିତୀୟ', 'पहला']);
+      await expectLater(vault.restoreDiary(data), throwsStateError);
+      final wrong = Vault(db, await AesGcm.with256bits().newSecretKey());
+      await expectLater(
+        wrong.reviewDiary(data),
+        throwsA(isA<SecretBoxAuthenticationError>()),
+      );
+      await db.delete('entries');
+      data.last ^= 1;
+      await expectLater(
+        vault.restoreDiary(data),
+        throwsA(isA<SecretBoxAuthenticationError>()),
+      );
+      expect(await vault.read('Diary'), isEmpty);
+      data.last ^= 1;
+      await vault.restoreDiary(data);
+      expect((await vault.read('Diary')).map((r) => r['text']), [
+        'ଦ୍ୱିତୀୟ',
+        'पहला',
+      ]);
+      expect(await vault.read('Learning'), isEmpty);
+    },
+  );
   tearDown(() async => db.close());
   test('separate encrypted rows, correction and deletion', () async {
     for (final b in ['Personal', 'Business']) {
