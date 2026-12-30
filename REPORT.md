@@ -1,11 +1,11 @@
 # 0.2.0+4 · internal candidate · release blocked
 
-The historical 0.2.0+3 report below refers to its own checkout. Follow [the current owner checklist](docs/OWNER-CHECKS.md) for upgrade, privacy, migration and recovery steps. The current branch is based on 3fe8224a508e208286b135ada049072ba671c702. No release APK is attached to this branch. The highest distributed code remains unknown.
+The historical 0.2.0+3 report below refers to its own checkout. Follow [the current owner checklist](docs/OWNER-CHECKS.md) for upgrade, privacy, migration and recovery steps. The current branch is based on 3fe8224a508e208286b135ada049072ba671c702. No release APK is attached to this branch. The owner confirmed the highest distributed versionCode was 3. The release guard accepted 4 against 3. Two local earlier releases (1 and 2) matched the original certificate. The installed phone still needs a read-only check.
 
 ## Implementation handoff
 
 1. **Identity.** Installation-bound OTP expiration and single consumption on PostgreSQL and SQLite. Refuse refresh across subjects. Provider delivery and revocation require a coordinated staging test. SMS disabled.
-2. **AI and tools.** Safe retry only while opening a socket. Duplicate requests with a reused ID under the same bearer get HTTP 409. The client never replays a submitted question. Server ceilings use the lower configured limit and at most INR 10 at the configured conservative conversion. Keep online calls off pending billing, availability and rotated secret review.
+2. **AI and tools.** Safe retry only while opening a socket. Duplicate requests with a reused ID under the same bearer get HTTP 409. The client never replays a submitted question. Explicitly enabled, validated legacy trial tokens can submit older chat requests without an ID. Those requests use an atomic 60-second keyed duplicate filter. OTP still requires an installation header. Server ceilings use the lower configured limit and at most INR 10 at the configured conservative conversion. Keep online calls off pending billing, availability and rotated secret review.
 3. **Voice.** Enrollment storage separated by server and account. Existing samples remain under their original offline key. Comparisons reject mismatched model identifiers. No trusted owner authentication or speaker error rates. No family profiles.
 4. **Drafts.** Strict localized affirmative phrases and financial rejection added to the isolated policy. No signer of live speech, delivery, camera or dial routes enabled.
 5. **Memory and accounting.** Explicit typed diary request opens review inside protected records. No implicit save. Records close on loss of foreground. Real key migration, invoice font coverage and printing require device review.

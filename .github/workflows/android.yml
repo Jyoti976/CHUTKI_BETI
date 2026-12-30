@@ -26,6 +26,7 @@ jobs:
         with:
           node-version: 24
       - run: node backend/test.mjs
+      - run: node backend/legacy-test.mjs
       - run: node backend/policy-test.mjs
       - run: node backend/auth-test.mjs
       - run: node backend/email-only-test.mjs

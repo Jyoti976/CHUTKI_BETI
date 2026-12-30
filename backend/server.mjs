@@ -5,7 +5,7 @@ import {createAuth} from './auth.mjs';
 import {limit,indiaTime} from './budget.mjs';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
-import {createHash,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 const {TOKEN_HASH,DB_PATH,DAILY_CALLS,PORT}=process.env;
 // Require an owner-supplied conservative price ceiling in micro-USD per
 // million tokens. Reserve a full request at that ceiling before the API call.
@@ -49,7 +49,7 @@ export const server=http.createServer(async(req,res)=>{
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
  res.end(JSON.stringify({answer}));
  };
- if(req.method==="GET"&&req.url==="/health"){res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify({service:"chutki-beti",chat:Boolean(brain)}));return;}
+ if(req.method==="GET"&&req.url==="/health"){res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify({service:'chutki-beti',protocol:2,chat:Boolean(brain),emailConfigured:auth.configured}));return;}
  if(req.method==='POST'&&req.url.startsWith('/auth/'))return auth.handle(req,res);
  if(req.method!=='POST'||req.url!=='/chat')return send(404);
  if(!brain)return send(503);
@@ -68,10 +68,18 @@ export const server=http.createServer(async(req,res)=>{
  const now=indiaTime();
  // Refuse a repeated submission without caching private prompts or responses.
  const id=req.headers['idempotency-key'];
- if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))return send(400);
+ // Only a verified, explicitly enabled old trial client may omit this header.
+ const oldRequest=legacy && id===undefined;
+ if(!oldRequest && (typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)))return send(400);
  if(!await reserve(now.slice(0,16),5))return send(429);
- const key=createHash('sha256').update(req.headers.authorization).update(id).digest('hex');
- if(!await reserve('chat:'+key,1))return send(409);
+ if(oldRequest){
+   // No raw message, token or response stored. Atomic across server replicas.
+   const fingerprint=createHmac('sha256',token).update(JSON.parse(body).message.trim()).digest('hex');
+   if(!await cooldown('legacy-chat:'+fingerprint,Date.now()))return send(409);
+ }else{
+   const key=createHash('sha256').update(req.headers.authorization).update(id).digest('hex');
+   if(!await reserve('chat:'+key,1))return send(409);
+ }
  if(!await reserve(now.slice(0,10),cap)||!await reserve('cost:'+now.slice(0,10),budget,reservePrice))return send(429);
  }catch{return send(503);}
  try{

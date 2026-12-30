@@ -27,6 +27,12 @@ const post=async(path,device="a")=>request('http://127.0.0.1:'+server.address().
  body:JSON.stringify({contact:'fixture@example.org',code:'123456'})
 });
 try{
+ const base='http://127.0.0.1:'+server.address().port;
+ assert.deepEqual(await (await request(base+'/health')).json(),{
+   service:'chutki-beti',protocol:2,chat:false,emailConfigured:true
+ });
+ assert.equal((await request(base+'/auth/send',{method:'POST',body:JSON.stringify({contact:'fixture@example.org'})})).status,400);
+ assert.equal(sends,0);
  assert.equal((await post('/chat')).status,503);
  assert.equal((await post('/auth/send')).status,200);
  assert.equal((await post('/auth/send')).status,429);

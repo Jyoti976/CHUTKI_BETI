@@ -18,6 +18,7 @@ export function createAuth(env, reserve, cooldown, isRevoked, challenges) {
    return response.status===204?{}:response.json();
  }
  return {
+   configured:Boolean(enabled),
    async authorized(token){
      if(!enabled || !token || token.length>4096 || !/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(token))return false;
      try{
