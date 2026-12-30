@@ -1,5 +1,5 @@
 import http from 'node:http';
-if(process.env.OPENAI_API_KEY && process.env.DURABLE_BUDGET === 'yes' &&
+if((process.env.OPENAI_API_KEY || process.env.AUTH_URL) && process.env.DURABLE_BUDGET === 'yes' &&
     (process.env.DATABASE_URL || (!process.env.RENDER && process.env.DB_PATH))){
   await import('./server.mjs');
 } else {

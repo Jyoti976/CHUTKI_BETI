@@ -6,6 +6,8 @@ export async function openLedger(url) {
   try {
     await sql`CREATE TABLE IF NOT EXISTS chutki_usage(
        period text PRIMARY KEY, n bigint NOT NULL CHECK(n>=0))`;
+    await sql`CREATE TABLE IF NOT EXISTS chutki_otp_window(
+       account text PRIMARY KEY, device text NOT NULL, issued bigint NOT NULL)`;
   } catch {
     await sql.end({timeout:1});
     throw Error('Budget database unavailable');
@@ -19,5 +21,32 @@ export async function openLedger(url) {
       RETURNING n`;
     return rows.length===1;
   }
-  return {reserve, close:()=>sql.end({timeout:2})};
+  async function cooldown(period,now) {
+    const rows=await sql`INSERT INTO chutki_usage(period,n) VALUES(${period},${now})
+      ON CONFLICT(period) DO UPDATE SET n=excluded.n
+      WHERE chutki_usage.n+60000 <= excluded.n RETURNING n`;
+    return rows.length===1;
+  }
+  async function isRevoked(key) {
+    const rows=await sql`SELECT 1 FROM chutki_usage WHERE period=${key} AND n>0`;
+    return rows.length!==0;
+  }
+  const challenges={
+    async issue(account,device,issued){
+      await sql`INSERT INTO chutki_otp_window(account,device,issued)
+        VALUES(${account},${device},${issued}) ON CONFLICT(account)
+        DO UPDATE SET device=excluded.device,issued=excluded.issued`;
+    },
+    async lookup(account,device){
+      const rows=await sql`SELECT issued FROM chutki_otp_window
+        WHERE account=${account} AND device=${device}`;
+      return rows.length ? Number(rows[0].issued) : undefined;
+    },
+    async consume(account,device,issued){
+      const rows=await sql`DELETE FROM chutki_otp_window WHERE account=${account}
+        AND device=${device} AND issued=${issued} RETURNING issued`;
+      return rows.length===1;
+    }
+  };
+  return {reserve,cooldown,isRevoked,challenges, close:()=>sql.end({timeout:2})};
 }
