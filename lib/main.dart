@@ -1,5 +1,6 @@
 import 'chat_request.dart';
 import 'login.dart';
+import 'chat_consent.dart';
 import 'voice.dart';
 
 import 'dart:async';
@@ -386,11 +387,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> confirm(String text) async =>
+  Future<bool> confirm(String text, {bool online = false}) async =>
       await showDialog<bool>(
         context: page,
         builder: (c) => AlertDialog(
-          title: const Text('Review action'),
+          title: Text(online ? 'ऑनलाइन AI' : 'Review action'),
+          scrollable: true,
           content: Text(text),
           actions: [
             TextButton(
@@ -399,7 +401,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('Continue'),
+              child: Text(online ? 'अनुमति दें' : 'Continue'),
             ),
           ],
         ),
@@ -586,6 +588,13 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           id,
         );
       }
+      if (localOnlyText(text)) {
+        return answer(
+          'निजी रिकॉर्ड और हिसाब के लिए ऊपर किताब खोलें। यह संदेश ऑनलाइन नहीं भेजा गया।',
+          id,
+          speak: false,
+        );
+      }
       final uri = Uri.tryParse(server);
       if (uri == null ||
           uri.scheme != 'https' ||
@@ -614,10 +623,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         notice('Settings में ईमेल से लॉगिन करें।');
         return;
       }
-      if (id != epoch ||
-          !await confirm(
-            'Send only this text to the configured server and OpenAI?\n$text',
+      if (!await allowChat(
+            server,
+            token,
+            text,
+            () => mounted && id == epoch,
+            () => confirm(
+              'ऑनलाइन AI की अनुमति दें?\n\nयह और आगे के ऑनलाइन सवाल इस ऐप के सर्वर और OpenAI को भेजे जाएँगे। हर बार सिर्फ़ मौजूदा संदेश जाएगा। निजी जानकारी न लिखें। Settings में अनुमति हटा सकते हैं।\n\n$text',
+              online: true,
+            ),
           ) ||
+          !mounted ||
           id != epoch) {
         return;
       }
@@ -1115,6 +1131,28 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                       },
               ),
               if (server.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined),
+                  title: const Text('ऑनलाइन AI की अनुमति हटाएँ'),
+                  subtitle: const Text(
+                    'अगला ऑनलाइन सवाल भेजने से पहले फिर पूछा जाएगा।',
+                  ),
+                  onTap: () async {
+                    try {
+                      await secure.delete(key: chatConsentKey);
+                      if (await secure.read(key: chatConsentKey) != null) {
+                        throw StateError('delete');
+                      }
+                      if (c.mounted) Navigator.pop(c);
+                      if (mounted) notice('ऑनलाइन AI की अनुमति हटा दी गई है।');
+                    } catch (_) {
+                      if (mounted) {
+                        notice('अनुमति हट नहीं सकी। फिर कोशिश करें।');
+                      }
+                    }
+                  },
+                ),
+              if (server.isNotEmpty)
                 LoginPanel(
                   const OnlineLogin(server),
                   onSessionChanged: () {
@@ -1138,7 +1176,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.0+4')),
+              const Center(child: Text('Chutki Beti  ·  0.2.1+5')),
             ],
           );
         },

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'vault.dart';
 
 const sessionKey = 'online.session.v1';
+const chatConsentKey = 'chat.openai.consent.v1';
 typedef AuthCall =
     Future<Map<String, dynamic>> Function(String, Map<String, String>);
 
@@ -102,6 +103,7 @@ class OnlineLogin {
       await Future.wait(renewing.values.toList());
     } catch (_) {}
     final raw = await secure.read(key: sessionKey);
+    await secure.delete(key: chatConsentKey);
     await secure.delete(key: sessionKey);
     await secure.delete(key: 'token');
     if (raw != null) {
