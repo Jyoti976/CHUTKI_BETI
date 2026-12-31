@@ -15,3 +15,20 @@ try{
  assert.equal(readAnswer({output:[{content:[{type:'tool',text:'ignore'}]}]}),null);
  console.log('Synthetic provider checks passed');
 }finally{global.fetch=original;console.warn=warn}
+
+const {cleanKey,checkModel}=await import('./brain.mjs');
+const env={OPENAI_API_KEY:' OPENAI_API_KEY="Bearer sk-test" '};
+assert.equal(cleanKey(env.OPENAI_API_KEY),'sk-test');
+assert.equal(cleanKey('sk-test\nother'),'');
+assert.equal(await checkModel({OPENAI_API_KEY:'••••'}),'format_invalid');
+try{
+ for(const [status,outcome] of [[200,'model_read_ok'],[401,'invalid_api_key'],[403,'model_read_denied'],[500,'inconclusive']]){
+   let request;
+   global.fetch=async(url,opts)=>{
+     request=[url,opts.headers.Authorization,opts.redirect,opts.body];
+     return Response.json({error:{code:'invalid_api_key'}},{status});
+   };
+   assert.equal(await checkModel(env),outcome);
+   assert.deepEqual(request,['https://api.openai.com/v1/models/gpt-4o-mini','Bearer sk-test','error',undefined]);
+ }
+}finally{global.fetch=original}
