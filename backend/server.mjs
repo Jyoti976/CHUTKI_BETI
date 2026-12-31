@@ -2,7 +2,7 @@ import {restricted} from './policy.mjs';
 import {createBrain,readAnswer} from './brain.mjs';
 const brain=createBrain(process.env);
 import {createAuth} from './auth.mjs';
-import {limit,indiaTime} from './budget.mjs';
+import {limit,indiaTime,requestCeiling} from './budget.mjs';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
@@ -12,7 +12,7 @@ const {TOKEN_HASH,DB_PATH,DAILY_CALLS,PORT}=process.env;
 const [usdLimit,inputRate,outputRate]=['DAILY_MICRO_USD','INPUT_MICRO_USD_PER_M','OUTPUT_MICRO_USD_PER_M'].map(k=>Number(process.env[k]));
 const budget=brain?limit(Number(process.env.DAILY_INR),usdLimit):0;
 if(brain && ![budget,inputRate,outputRate].every(v=>Number.isSafeInteger(v)&&v>0&&v<=1e9))throw Error('Configure limits');
-const reservePrice=Math.ceil((8192*inputRate+320*outputRate)/1e6);
+const reservePrice=brain?requestCeiling(inputRate,outputRate):0;
 const cap=Number(DAILY_CALLS);
 if ((!process.env.DATABASE_URL && !DB_PATH?.startsWith('/')) ||
  (brain && (!Number.isInteger(cap)||cap<1||cap>500))) throw Error('Missing or invalid private configuration');
@@ -59,7 +59,7 @@ export const server=http.createServer(async(req,res)=>{
  let body='';
  try{
  req.setEncoding('utf8');
- for await(const chunk of req){body+=chunk;if(body.length>8192)return send(413);}
+ for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>8192)return send(413);}
  const {message}=JSON.parse(body);
  if(typeof message!=='string'||!message.trim()||message.length>1500)return send(400);
  if(restricted(message))return send(403);

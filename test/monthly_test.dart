@@ -62,10 +62,24 @@ void main() {
     expect(session['verifiedAt'], stamp);
     expect(session['email'], email);
   });
-  for (final mode in ['first', 'fresh', 'expired', 'offline', 'revoked']) {
+  for (final mode in [
+    'first',
+    'fresh',
+    'expired',
+    'offline',
+    'revoked',
+    'logoutDuringRefresh',
+    'incomplete',
+  ]) {
     testWidgets('startup $mode and repeated app launch', (t) async {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('chutki/actions'),(call)async{expect(call.method,'wakeOff');return true;});
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('chutki/actions'),
+        (call) async {
+          expect(call.method, 'wakeOff');
+          return true;
+        },
+      );
       FlutterSecureStorage.setMockInitialValues({});
       int sent = 0;
       final login = OnlineLogin(
@@ -76,6 +90,10 @@ void main() {
             sent++;
             return {};
           }
+          if (op == 'refresh' && mode == 'logoutDuringRefresh') {
+            await secure.delete(key: sessionKey);
+            throw 503;
+          }
           if (op == 'refresh') throw mode == 'offline' ? 503 : 401;
           expect(op, 'verify');
           return response;
@@ -83,12 +101,23 @@ void main() {
       );
       if (mode != 'first') {
         await login.save(
-          {...response, if (mode == 'offline' || mode == 'revoked') 'ttl': 5},
+          {
+            ...response,
+            if (mode == 'offline' ||
+                mode == 'revoked' ||
+                mode == 'logoutDuringRefresh')
+              'ttl': 5,
+          },
           email: email,
           verifiedAt:
               DateTime.now().millisecondsSinceEpoch -
               (mode == 'expired' ? month : 100),
         );
+      }
+      if (mode == 'incomplete') {
+        final data = jsonDecode((await secure.read(key: sessionKey))!) as Map;
+        data.remove('refresh');
+        await secure.write(key: sessionKey, value: jsonEncode(data));
       }
       Future<void> open() async {
         await t.pumpWidget(const SizedBox());
@@ -102,6 +131,10 @@ void main() {
       }
 
       await open();
+      if (mode == 'logoutDuringRefresh' || mode == 'incomplete') {
+        expect(find.text('home'), findsNothing);
+        expect(find.text('Send OTP'), findsOneWidget);
+      }
       if (mode == 'first') {
         expect(find.text('Existing trial access'), findsNothing);
         await t.enterText(find.byType(TextField), email);
@@ -117,7 +150,7 @@ void main() {
         find.text(
           mode == 'expired'
               ? 'Verify OTP'
-              : mode == 'revoked'
+              : ['revoked', 'logoutDuringRefresh', 'incomplete'].contains(mode)
               ? 'Send OTP'
               : 'home',
         ),

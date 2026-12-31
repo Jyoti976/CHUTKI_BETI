@@ -1,9 +1,12 @@
-import {limit,indiaTime} from './budget.mjs';
+import {limit,indiaTime,requestCeiling} from './budget.mjs';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 assert.equal(limit(100,1000000),80000);
 assert.equal(limit(10,1000000),80000);
 assert.equal(limit(10,17024),17024);
+assert.equal(requestCeiling(1,1),1421);
+assert.equal(requestCeiling(1000000,1000000),8512);
+assert.throws(()=>requestCeiling(0,600000));
 assert.throws(()=>limit(0,80000));
 assert.equal(indiaTime(Date.parse('2026-01-01T18:29:59Z')),'2026-01-01T23:59');
 assert.equal(indiaTime(Date.parse('2026-01-01T18:30:00Z')),'2026-01-02T00:00');

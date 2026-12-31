@@ -477,13 +477,20 @@ class _MonthlyLoginState extends State<MonthlyLogin>
           session['origin'] == widget.login.origin &&
           session['email'] is String &&
           (session['email'] as String).isNotEmpty &&
+          session['subject'] is String &&
+          (session['subject'] as String).isNotEmpty &&
+          session['access'] is String &&
+          (session['access'] as String).isNotEmpty &&
+          session['refresh'] is String &&
+          (session['refresh'] as String).isNotEmpty &&
+          session['until'] is int &&
           withinMonth(session, now);
       if (valid && session['until'] <= now + 60000) {
         try {
           valid = await widget.login.token() != null;
         } catch (e) {
-          // Temporary network loss does not start a new OTP cycle.
-          valid =
+          // A failed refresh cannot reopen a signed-out or replaced session.
+          final transient =
               e is SocketException ||
               e is TimeoutException ||
               e is HttpException ||
@@ -491,6 +498,7 @@ class _MonthlyLoginState extends State<MonthlyLogin>
               e == 502 ||
               e == 503 ||
               e == 504;
+          valid = transient && await secure.read(key: sessionKey) == raw;
         }
       }
       if (!current()) return;
