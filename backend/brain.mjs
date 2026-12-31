@@ -58,9 +58,22 @@ export async function checkModel(env){
      redirect:'error',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+key}});
    if(res.status===200)return 'model_read_ok';
    if(res.status===401){
-     const code=await res.json().then(r=>r?.error?.code,()=>null);
-     return code==='invalid_api_key'?'invalid_api_key':'unauthorized';
+     return authReason(await res.json().then(r=>r?.error,()=>null));
    }
    return res.status===403?'model_read_denied':'inconclusive';
  }catch{return 'inconclusive'}
+}
+
+// Never return raw provider text, which can contain part of a credential.
+function authReason(error){
+ const detail=[error?.code,error?.type,error?.message]
+   .filter(x=>typeof x==='string').join(' ').toLowerCase().replaceAll('_',' ');
+ if(/ip (address|not authorized|allowlist)|ip-based/.test(detail))return 'ip_policy';
+ if(/deactivated|disabled|suspended|archived/.test(detail))return 'disabled';
+ if(/revoked|expired/.test(detail))return 'expired_or_revoked';
+ if(/invalid api key|incorrect api key|invalid authentication token/.test(detail))return 'invalid_api_key';
+ if(/missing scopes|insufficient permissions/.test(detail))return 'permissions';
+ if(/organization|organisation|project/.test(detail))return 'project_access';
+ if(/missing.*(bearer|key)|didn't provide an api key/.test(detail))return 'missing_auth';
+ return 'unauthorized';
 }

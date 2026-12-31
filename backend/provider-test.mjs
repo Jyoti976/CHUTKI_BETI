@@ -32,3 +32,10 @@ try{
    assert.deepEqual(request,['https://api.openai.com/v1/models/gpt-4o-mini','Bearer sk-test','error',undefined]);
  }
 }finally{global.fetch=original}
+
+try{
+ for(const [message,reason] of [['IP not authorized','ip_policy'],['account_deactivated','disabled'],['key revoked','expired_or_revoked'],['Incorrect API key provided','invalid_api_key'],['missing scopes','permissions'],['organization not found','project_access'],['missing bearer','missing_auth'],['unknown','unauthorized']]){
+   global.fetch=async()=>Response.json({error:{message:message+' private fixture'}},{status:401});
+   assert.equal(await checkModel(env),reason);
+ }
+}finally{global.fetch=original}
