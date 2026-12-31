@@ -1,5 +1,6 @@
 // Text only. No tools, credentials from clients or conversation history.
 export function createBrain({OPENAI_API_KEY,APPROVED_MODEL:model}){
+ OPENAI_API_KEY=cleanKey(OPENAI_API_KEY);
  if(!OPENAI_API_KEY || model!=='gpt-4o-mini')return null;
  return async function reply(message,signal){
  const response=await fetch('https://api.openai.com/v1/responses',{
@@ -38,4 +39,28 @@ export function readAnswer(data){
    }
  }
  return null;
+}
+
+// Only remove unambiguous copy/paste wrappers. Never guess missing key bytes.
+export function cleanKey(raw){
+ if(typeof raw!=='string')return '';
+ const key=raw.trim().replace(/^OPENAI_API_KEY\s*=\s*/,'')
+   .replace(/^(["'])(.*)\1$/,'$2').trim().replace(/^Bearer[ \t]+/i,'').trim();
+ return /^[!-~]+$/.test(key)?key:'';
+}
+
+// Render-only read of public model metadata. No prompts, retries or generations.
+export async function checkModel(env){
+ const key=cleanKey(env.OPENAI_API_KEY);
+ if(!key || !/^sk-[A-Za-z0-9_-]+$/.test(key))return 'format_invalid';
+ try{
+   const res=await fetch('https://api.openai.com/v1/models/gpt-4o-mini',{
+     redirect:'error',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+key}});
+   if(res.status===200)return 'model_read_ok';
+   if(res.status===401){
+     const code=await res.json().then(r=>r?.error?.code,()=>null);
+     return code==='invalid_api_key'?'invalid_api_key':'unauthorized';
+   }
+   return res.status===403?'model_read_denied':'inconclusive';
+ }catch{return 'inconclusive'}
 }
