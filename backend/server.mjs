@@ -1,5 +1,5 @@
 import {restricted} from './policy.mjs';
-import {createBrain} from './brain.mjs';
+import {createBrain,readAnswer} from './brain.mjs';
 const brain=createBrain(process.env);
 import {createAuth} from './auth.mjs';
 import {limit,indiaTime} from './budget.mjs';
@@ -94,7 +94,8 @@ export const server=http.createServer(async(req,res)=>{
  if(Number.isSafeInteger(value)&&value>0)await reserve(field+':'+date,Number.MAX_SAFE_INTEGER,value);
  }
  }
- const answer=data.output.flatMap(o=>o.content??[]).find(c=>c.type==='output_text')?.text;
+ const answer=readAnswer(data);
+ if(!answer)console.warn('chat_provider','no_text');
  return answer?send(200,answer):send(502);
  }catch{return send(503);}
 });
