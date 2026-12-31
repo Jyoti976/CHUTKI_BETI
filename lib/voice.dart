@@ -500,3 +500,16 @@ class _VoiceScreenState extends State<VoiceScreen> with WidgetsBindingObserver {
     ),
   );
 }
+
+// A comparison belongs to this capture only. Never cache an authorization.
+bool commandMatches(List samples, Map candidate) {
+  if (samples.length != 3 ||
+      samples.map((s) => s['digest']).toSet().length != 3 ||
+      candidate['digest'] is! String ||
+      (candidate['digest'] as String).isEmpty ||
+      candidate.containsKey('audio') ||
+      candidate['vector'] is! List) {
+    return false;
+  }
+  return voiceMatches(samples, candidate);
+}

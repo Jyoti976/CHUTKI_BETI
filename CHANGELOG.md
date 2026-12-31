@@ -2,6 +2,7 @@
 
 | Version | State | Scope |
 |---|---|---|
+| 0.2.2+6 | Owner trial | Foreground speaker comparison and local draft review. Three matching enrollment samples required. |
 | 0.2.1+5 | Owner trial | Remember online chat consent per account and server in encrypted storage. Revoke in Settings or on logout. Keep local records out of chat. |
 | 0.1.0+1 | Signed trial | Original ARM64 trial, signer checked against the owner pin. |
 | 0.1.1+2 | Signed ARM64 trial built | Optional Android 12+ offline wake sessions, a new launcher icon, encrypted playback and individual removal of voice samples, first-run mic setup, independent wallpaper and trial token controls. Device tests pending. |

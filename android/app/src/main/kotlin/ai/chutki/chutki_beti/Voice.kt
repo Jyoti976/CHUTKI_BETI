@@ -45,14 +45,17 @@ class Voice(private val activity: Activity) {
         } finally { data.fill(0) }
     }
 
+    private var command: CommandSpeech? = null
+
     fun cancel() {
         player?.release()
         player=null
         epoch.incrementAndGet()
+        if (android.os.Build.VERSION.SDK_INT >= 33) command?.close(null)
         runCatching { recorder?.stop() }
     }
 
-    fun sample(reply: MethodChannel.Result, enrolling: Boolean) {
+    fun sample(reply: MethodChannel.Result, enrolling: Boolean, language: String? = null) {
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 96)
             reply.error("permission","Grant microphone access, then retry",null)
@@ -123,12 +126,34 @@ class Voice(private val activity: Activity) {
                     } finally {stream.release()}
                 } finally {model.release()}
             }
+            val audio = if (language != null && result.isSuccess && android.os.Build.VERSION.SDK_INT >= 33) {
+                java.nio.ByteBuffer.allocate(pcm.size*2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .apply { asShortBuffer().put(pcm) }.array()
+            } else null
             pcm.fill(0)
             wave.fill(0f)
             activity.runOnUiThread {
-                pending.set(false)
-                if(generation==epoch.get() && result.isSuccess) reply.success(result.getOrNull())
-                else reply.error("sample","Canceled or unclear audio",null)
+                fun complete(text: String?) {
+                    pending.set(false)
+                    val sample = result.getOrNull()
+                    if (generation!=epoch.get() || sample==null ||
+                        activity.getSystemService(KeyguardManager::class.java).isDeviceLocked ||
+                        activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
+                        reply.error("sample","Canceled or unclear audio",null)
+                    } else {
+                        if(text!=null) sample["transcript"]=text
+                        reply.success(sample)
+                    }
+                }
+                if(android.os.Build.VERSION.SDK_INT >= 33 && generation==epoch.get() &&
+                    language!=null && audio!=null && !activity.getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+                    val session = CommandSpeech(activity) { text -> command=null; complete(text) }
+                    command=session
+                    session.start(audio,language)
+                } else {
+                    audio?.fill(0)
+                    complete(null)
+                }
             }
         }.start()
     }

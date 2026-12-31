@@ -134,3 +134,9 @@ Use only a reviewed checkout on a restricted Linux runner with JDK 17. Mount the
 - Retain an independent encrypted copy in your private vault. Keep the export passphrase and original store password separately in your password manager. The archive contains only the keystore. A certificate fingerprint cannot restore it.
 - To restore in an isolated trusted location, set umask 077 and use `gpg --output /private/new/chutki.jks --decrypt /private/backup/chutki.jks.gpg` with a fresh destination. Never overwrite the original. Verify the restored copy using the same Java check with the restored mount and original store password.
 - Confirm LAST_DISTRIBUTED_CODE independently. Run tools/check_installed.py with one approved Android device. Resolve all outstanding REPORT.md gates before signing. Never upload keys, credentials or recovery archives to Git or public CI.
+
+### 0.2.2+6 foreground microphone trial
+
+In Settings, review three recent WeSpeaker samples in the current account. Tap the main microphone with the text field empty. Speak for four seconds, for example “चुटकी बेटी, समय बताओ”. The phone compares a new embedding with all three templates. The temporary PCM is discarded after processing. Use **साधारण माइक** for the original limited commands.
+
+On Android 13+ a compatible on-device recognizer can also receive the same PCM through a pipe. Unsupported engines may ignore the pipe or fail to transcribe. Only an untrusted, editable draft is offered for ordinary questions. Check it before pressing Send. Stop, leaving the screen, an expired profile or a mismatch invalidate the comparison. A previous Check never authorizes a later utterance. The wake and background services do not authenticate anyone. No claim of replay resistance, liveness, or measured accuracy is made. Test with consenting speakers, including a different speaker, in quiet and noisy rooms. Verify no draft on mismatch or cancellation.

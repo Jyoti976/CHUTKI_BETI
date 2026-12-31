@@ -143,6 +143,9 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive && phase == comparing) {
+      stop();
+    }
     if (state == AppLifecycleState.paused) {
       stop();
       if (settingsVisible) nav.currentState?.popUntil((route) => route.isFirst);
@@ -188,7 +191,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     client = null;
     if (mounted) setState(() => phase = 'Sleeping');
     try {
-      await Future.wait([speech.cancel(), tts.stop()]);
+      await Future.wait<dynamic>([
+        speech.cancel(),
+        tts.stop(),
+        bridge.invokeMethod('cancelVoice'),
+      ]);
     } catch (_) {}
   }
 
@@ -299,11 +306,126 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
   }
 
+  static const comparing = '4 सेकंड बोलें • आवाज़ मिलान';
+  Future<bool> compareCommand(
+    int id, {
+    bool requireName = false,
+    bool retry = true,
+  }) async {
+    bool current() =>
+        mounted &&
+        id == epoch &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    try {
+      final scope = await speakerScope(server);
+      final raw = await secure.read(key: scope.key);
+      final samples = decodeProfile(raw);
+      if (!current()) return true;
+      if (samples.length != 3 ||
+          samples.any((s) => s['model'] != speakerVersion)) {
+        return false;
+      }
+      if (input.text.isNotEmpty) {
+        notice('पहले लिखा हुआ संदेश भेजें या हटाएँ।');
+        return true;
+      }
+      setState(() {
+        phase = comparing;
+        wake = false;
+      });
+      final elapsed = Stopwatch()..start();
+      final sample = await bridge
+          .invokeMapMethod<String, dynamic>('commandVoice', {'language': lang})
+          .timeout(const Duration(seconds: 20));
+      if (!current() ||
+          await speakerScope(server) != scope ||
+          await secure.read(key: scope.key) != raw ||
+          !current() ||
+          elapsed.elapsed >= const Duration(seconds: 20)) {
+        return true;
+      }
+      final words = (sample?['transcript'] as String?)?.trim() ?? '';
+      final normalized = normalize(words, name);
+      if (isStop(normalized)) return true;
+      if (sample == null || !commandMatches(samples, sample)) {
+        await answer(
+          retry && voice
+              ? 'मैं आपकी आवाज़ पहचान नहीं पाई। एक बार फिर मेरा नाम लेकर बुलाइए।'
+              : 'आवाज़ पहचान नहीं पाई। माइक दबाकर फिर बुलाइए।',
+          id,
+        );
+        if (retry &&
+            voice &&
+            current() &&
+            await bridge.invokeMethod<bool>('audioIdle') == true &&
+            current()) {
+          await compareCommand(id, requireName: true, retry: false);
+        }
+        return true;
+      }
+      if (words.isEmpty) {
+        await answer(
+          'आवाज़ मिलती है। इस फ़ोन पर शब्द नहीं मिले। आप सवाल लिख सकते हैं।',
+          id,
+        );
+        return true;
+      }
+      final rest = wakeCommand(words, name);
+      if (requireName && rest == null) {
+        await answer(
+          'आपकी आवाज़ मिलती है। मुझे बुलाने के लिए मेरा नाम भी बोलिए।',
+          id,
+        );
+        return true;
+      }
+      if (requireName &&
+          rest != null &&
+          const {
+            '',
+            'जाग जाओ',
+            'सुनो',
+            'wake up',
+          }.contains(rest.toLowerCase())) {
+        await awaitNextUtterance(id);
+        return true;
+      }
+      if (const {'hi', 'hello', 'नमस्ते'}.contains(normalized)) {
+        await answer('नमस्ते! बताइए, मैं क्या मदद करूँ?', id);
+        return true;
+      }
+      notice('आवाज़ तीनों नमूनों से मिलती है।');
+      if (input.text.isEmpty) {
+        await submit(rest ?? words, spoken: true, reviewDraft: true);
+      }
+    } on PlatformException catch (e) {
+      if (current()) {
+        notice(
+          e.code == 'permission'
+              ? 'माइक की अनुमति देकर फिर बोलें।'
+              : 'साफ़ आवाज़ नहीं मिली। चार सेकंड तक बोलें।',
+        );
+      }
+    } on TimeoutException {
+      if (current()) {
+        await stop();
+        notice('आवाज़ की जाँच का समय समाप्त हुआ।');
+      }
+    } catch (_) {
+      if (current()) {
+        notice('वॉइस प्रोफ़ाइल उपलब्ध नहीं है। लॉगिन और Voice सेटिंग जाँचें।');
+      }
+    } finally {
+      if (current() && phase == comparing) setState(() => phase = 'Sleeping');
+    }
+    return true;
+  }
+
   Future<void> mic([
     ValueChanged<String>? camera,
     bool wakeOnly = false,
+    bool basic = false,
   ]) async {
-    if (phase == 'Listening') {
+    if (phase == 'Listening' || phase == comparing) {
       await stop();
       return;
     }
@@ -318,6 +440,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         return;
       }
       if (id != epoch) return;
+      if (!basic &&
+          camera == null &&
+          await compareCommand(id, requireName: wakeOnly)) {
+        return;
+      }
+      if (!mounted || id != epoch) return;
       final ready = await initializeSpeech();
       if (id != epoch) return;
       if (!ready) {
@@ -343,7 +471,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       await speech.listen(
         localeId: matches.isEmpty ? lang : matches.first.localeId,
         listenFor: const Duration(seconds: 25),
-        onResult: (r) {
+        onResult: (r) async {
           if (epoch != id) return;
           if (camera != null) {
             if (r.finalResult) {
@@ -407,7 +535,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         ),
       ) ??
       false;
-  Future<void> submit(String raw, {bool spoken = false}) async {
+  Future<void> submit(
+    String raw, {
+    bool spoken = false,
+    bool reviewDraft = false,
+  }) async {
     final text = raw.trim();
     input.clear();
     final id = epoch + 1;
@@ -478,8 +610,21 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           'free',
           'premium',
         }.contains(s)) {
+      if (reviewDraft &&
+          input.text.isEmpty &&
+          !blockedRequest(text) &&
+          parse(text, name) == null &&
+          !localOnlyText(text) &&
+          ledgerDraft(s) == null &&
+          diaryDraft(text, name) == null &&
+          !demo) {
+        input.text = text;
+        return answer('सवाल पढ़कर भेजने के लिए तीर दबाएँ।', id, speak: false);
+      }
       return answer(
-        'Voice identity unverified. Type a local command instead.',
+        reviewDraft
+            ? 'इस काम के लिए ऐप में खुद विकल्प चुनें।'
+            : 'माइक से आवाज़ मिलाने के लिए Settings में Voice registration and check के तीन नमूने जाँचें।',
         id,
         speak: false,
       );
@@ -656,12 +801,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         const Duration(seconds: 22),
       );
       if (response.statusCode != 200) {
-        if (id == epoch) {
-          notice(
-            response.statusCode == 401
-                ? 'Access rejected. Disconnect online AI in Settings and reconnect.'
-                : 'Chat unavailable (HTTP ${response.statusCode}).',
-          );
+        if (mounted && id == epoch) {
+          if (response.statusCode == 502 && input.text.isEmpty) {
+            input.text = text;
+          }
+          notice(switch (response.statusCode) {
+            401 => 'Settings में ऑनलाइन AI का लॉगिन फिर करें।',
+            429 => 'अभी अनुरोध या खर्च की सीमा पूरी है। बाद में कोशिश करें।',
+            502 => 'ऑनलाइन AI से जवाब नहीं मिला (502)। बाद में फिर भेजें।',
+            503 || 504 => 'ऑनलाइन सेवा अभी उपलब्ध नहीं है। बाद में कोशिश करें।',
+            _ => 'चैट उपलब्ध नहीं है (HTTP ${response.statusCode})।',
+          });
         }
         return;
       }
@@ -1176,7 +1326,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.1+5')),
+              const Center(child: Text('Chutki Beti  ·  0.2.2+6')),
             ],
           );
         },
@@ -1328,6 +1478,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                       icon: const Icon(Icons.hearing),
                       label: const Text('Wake word'),
                     ),
+                  if (phase == 'Sleeping')
+                    TextButton(
+                      onPressed: () => mic(null, false, true),
+                      child: const Text('साधारण माइक'),
+                    ),
                   Flexible(
                     child: Text(
                       phase == 'Listening' && wake
@@ -1386,7 +1541,9 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                       tooltip: 'Microphone',
                       onPressed: mic,
                       icon: Icon(
-                        phase == 'Listening' ? Icons.stop : Icons.mic_none,
+                        phase == 'Listening' || phase == comparing
+                            ? Icons.stop
+                            : Icons.mic_none,
                       ),
                     ),
                   ],
