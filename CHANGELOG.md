@@ -2,6 +2,7 @@
 
 | Version | State | Scope |
 |---|---|---|
+| 0.2.3+7 | Private test | First-open email verification, encrypted 30-day sign-in, automatic monthly OTP and persistent pending requests. |
 | 0.2.2+6 | Owner trial | Foreground speaker comparison and local draft review. Three matching enrollment samples required. |
 | 0.2.1+5 | Owner trial | Remember online chat consent per account and server in encrypted storage. Revoke in Settings or on logout. Keep local records out of chat. |
 | 0.1.0+1 | Signed trial | Original ARM64 trial, signer checked against the owner pin. |

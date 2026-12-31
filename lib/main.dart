@@ -23,7 +23,8 @@ const server = configuredOrigin == ''
     : configuredOrigin;
 const defaultName = 'Chutki Beti';
 const palette = [Color(0xff913c60), Color(0xff006861), Color(0xff51449a)];
-void main() => runApp(const Chutki());
+void main() =>
+    runApp(const MonthlyLogin(login: OnlineLogin(server), child: Chutki()));
 
 class Chutki extends StatefulWidget {
   const Chutki({super.key});
@@ -1306,6 +1307,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 LoginPanel(
                   const OnlineLogin(server),
                   onSessionChanged: () {
+                    MonthlyLogin.recheck(context);
                     if (!mounted) return;
                     stop();
                     setState(() {
@@ -1326,7 +1328,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.2+6')),
+              const Center(child: Text('Chutki Beti  ·  0.2.3+7')),
             ],
           );
         },
