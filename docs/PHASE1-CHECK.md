@@ -17,3 +17,5 @@ or server rollout from that flag. Review server PR 2 before deployment.
 No new paid request, live email or device test was performed in this run.
 No APK issued. Verify a signed update on the owner's device, including
 reopening offline, refresh, sign-out, expiry and one authorized chat.
+
+Android Gradle release Kotlin compilation and packaged manifest validation passed for ai.chutki.chutki_beti 0.2.3+7 (min 23, target 36). This was a temporary unsigned compile check, not a new version or install test.
