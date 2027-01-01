@@ -19,27 +19,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: node backend/test.mjs
+      - run: node backend/provider-test.mjs
       - run: node backend/legacy-test.mjs
       - run: node backend/policy-test.mjs
       - run: node backend/auth-test.mjs
       - run: node backend/email-only-test.mjs
       - run: python3 test/migration.py
       - run: python3 test/wake_metadata.py
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.32.8
-      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: >-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
       - run: python3 tools/voice_assets.py
       - run: python3 test/release_checks.py
       - run: bash test/backup_checks.sh
@@ -57,17 +59,18 @@ jobs:
     environment: internal-trial
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.32.8
-      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: >-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
       - run: python3 tools/voice_assets.py
       - run: flutter pub get --enforce-lockfile
       - name: Build and check signer
