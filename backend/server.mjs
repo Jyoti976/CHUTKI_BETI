@@ -1,6 +1,7 @@
+import {provider} from './provider-config.mjs';
 import {restricted} from './policy.mjs';
 import {createBrain,readAnswer} from './brain.mjs';
-const brain=createBrain(process.env);
+const brain=createBrain(provider);
 import {createAuth} from './auth.mjs';
 import {limit,indiaTime,requestCeiling} from './budget.mjs';
 import http from 'node:http';

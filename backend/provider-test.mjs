@@ -39,3 +39,18 @@ try{
    assert.equal(await checkModel(env),reason);
  }
 }finally{global.fetch=original}
+
+const {providerConfig}=await import('./provider-config.mjs');
+const render={RENDER:'true',OPENAI_API_KEY:'sk-old',APPROVED_MODEL:'gpt-4o-mini'};
+const selected=providerConfig(render,(path,encoding)=>{
+ assert.equal(path,'/etc/secrets/Chutki_Beti');
+ assert.equal(encoding,'utf8');
+ return 'sk-proj-fixture\n';
+});
+assert.equal(selected.OPENAI_API_KEY,'sk-proj-fixture');
+assert.equal(selected.source,'file');
+assert.equal(render.OPENAI_API_KEY,'sk-old');
+assert.equal(providerConfig(render,()=> 'bad value').OPENAI_API_KEY,undefined);
+assert.equal(providerConfig(render,()=>{throw {code:'EACCES'}}).OPENAI_API_KEY,undefined);
+assert.equal(providerConfig(render,()=>{throw {code:'ENOENT'}}).OPENAI_API_KEY,'sk-old');
+assert.equal(providerConfig({...render,RENDER:'false'},()=>assert.fail()).OPENAI_API_KEY,'sk-old');
