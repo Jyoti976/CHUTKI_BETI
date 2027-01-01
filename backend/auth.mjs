@@ -19,12 +19,14 @@ export function createAuth(env, reserve, cooldown, isRevoked, challenges) {
  }
  return {
    configured:Boolean(enabled),
-   async authorized(token){
+   async authorized(token){return Boolean(await this.identity(token));},
+   async identity(token){
      if(!enabled || !token || token.length>4096 || !/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(token))return false;
      try{
        if(!await reserve('identity:'+Math.floor(Date.now()/60000),40))return false;
-       return approved(await call('user',null,token)) &&
-         !await isRevoked('revoked:'+digest(token));
+       const user=await call('user',null,token);
+       if(!approved(user)||typeof user.id!=='string'||!user.id||await isRevoked('revoked:'+digest(token)))return false;
+       return digest(user.id);
      }catch{return false;}
    },
    async handle(req,res){
@@ -68,18 +70,20 @@ export function createAuth(env, reserve, cooldown, isRevoked, challenges) {
          for(const [kind,value,cap] of [['peer',req.socket.remoteAddress,30],['device',device,10]]) {
            if(!await reserve([op,kind,digest(value),window].join(':'),cap))return reply(429);
          }
-         if(!allowed.has(id))return reply(op==='send'?200:401);
+
          const account=digest(id);
          if(!await reserve([op,account,window].join(':'),6))return reply(429);
          const target={email:id};
          if(op==='send'){
            if(!await cooldown('resend:'+account,now))return reply(429);
+           if(!allowed.has(id))return reply(200);
            if(!await reserve('otp:'+Math.floor(now/86400000),20))return reply(429);
            // Never store the code. A successful delivery request supersedes earlier attempts.
            await call('otp',{...target,create_user:true});
            await challenges.issue(account,digest(device),now);
            return reply(200);
          }
+         if(!allowed.has(id))return reply(401);
          if(typeof code!=='string'||!/^\d{6,10}$/.test(code))return reply(400);
          const deviceHash=digest(device);
          const issued=await challenges.lookup(account,deviceHash);

@@ -48,5 +48,32 @@ export async function openLedger(url) {
       return rows.length===1;
     }
   };
-  return {reserve,cooldown,isRevoked,challenges, close:()=>sql.end({timeout:2})};
+  const accounting={
+    async spent(keys){
+      const [row]=await sql`SELECT COALESCE(MAX(n),0) AS n FROM chutki_usage WHERE period IN ${sql(keys)}`;
+      return Number(row.n);
+    },
+    async hold(keys,max,n){
+      if(n>max)return false;
+      const denied=new Error('limit');
+      try{
+        return await sql.begin(async tx=>{
+          for(const key of keys){
+            const rows=await tx`INSERT INTO chutki_usage VALUES(${key},${n})
+              ON CONFLICT(period) DO UPDATE SET n=chutki_usage.n+excluded.n
+              WHERE chutki_usage.n+excluded.n<=${max} RETURNING n`;
+            if(!rows.length)throw denied;
+          }
+          return true;
+        });
+      }catch(e){if(e===denied)return false;throw e;}
+    },
+    refund:(keys,n)=>sql.begin(async tx=>{
+      for(const key of keys){
+        const rows=await tx`UPDATE chutki_usage SET n=n-${n} WHERE period=${key} AND n>=${n} RETURNING n`;
+        if(!rows.length)throw Error('reservation');
+      }
+    })
+  };
+  return {accounting,reserve,cooldown,isRevoked,challenges, close:()=>sql.end({timeout:2})};
 }

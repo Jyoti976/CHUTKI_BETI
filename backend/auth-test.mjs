@@ -13,12 +13,12 @@ const challenges={
  lookup: ()=>issued,
  consume: ()=>{issued=undefined;return true;}
 };
-let sent=false;
+const sent=new Set();
 const revoked=new Set();
 const auth=createAuth(env,async key=>{
  if(key.startsWith('revoked:'))revoked.add(key);
  return true;
-},async()=>{if(sent)return false;sent=true;return true;},key=>revoked.has(key),challenges);
+},async key=>{if(sent.has(key))return false;sent.add(key);return true;},key=>revoked.has(key),challenges);
 const user={id:'fixture',email,email_confirmed_at:'2026-01-01'};
 let used=false,calls=0;
 global.fetch=async(url,options)=>{
@@ -43,6 +43,7 @@ async function request(op,data,provider=auth){
 }
 assert.equal((await request('send',{contact:phone})).status,501);
 assert.equal((await request('send',{contact:'other@example.org'})).status,200);
+assert.equal((await request('send',{contact:'other@example.org'})).status,429);
 assert.equal(calls,0);
 assert.equal((await request('send',{contact:email})).status,200);
 assert.equal((await request('verify',{contact:email,code:'000000'})).status,401);
