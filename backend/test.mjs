@@ -29,7 +29,8 @@ server.listen(0,'127.0.0.1',async()=>{
  }
  const id='c'.repeat(32);
  assert.equal((await post(token,'Hi','bad')).status,400);
- assert.deepEqual(await (await post(token,'Hi',id)).json(),{answer:'Hello'});
+ assert.equal((await request("http://127.0.0.1:"+server.address().port+"/ready")).status,503);
+ const data=await (await post(token,'Hi',id)).json();assert.equal(data.answer,'Hello');assert.equal(data.balance.remainingPaise,106);
  assert.equal((await post(token,'Hi',id)).status,409);
  assert.equal((await post(token,'different',id)).status,409);
  global.fetch=async()=>{throw Error()};

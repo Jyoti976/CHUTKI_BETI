@@ -1,4 +1,4 @@
-// Text only. No tools, credentials from clients or conversation history.
+// Optional reviewed text exchange only. No tools or credentials from clients.
 export function createBrain({OPENAI_API_KEY,APPROVED_MODEL:model}){
  OPENAI_API_KEY=cleanKey(OPENAI_API_KEY);
  if(!OPENAI_API_KEY || model!=='gpt-4o-mini')return null;
