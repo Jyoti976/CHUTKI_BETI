@@ -1,4 +1,5 @@
 import 'voice_style.dart';
+import 'chat_turn.dart';
 import 'chat_request.dart';
 import 'login.dart';
 import 'chat_consent.dart';
@@ -38,6 +39,15 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   final speech = SpeechToText();
   final tts = FlutterTts();
   final nav = GlobalKey<NavigatorState>();
+  ChatTurn? lastOnline;
+  Map? balance;
+  bool followUp = false;
+  void forgetOnline() {
+    lastOnline = null;
+    followUp = false;
+    balance = null;
+  }
+
   final messages = <(bool, String)>[];
   HttpClient? client;
   String name = defaultName,
@@ -163,6 +173,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       stop();
     }
     if (state == AppLifecycleState.paused) {
+      forgetOnline();
       stop();
       if (settingsVisible) nav.currentState?.popUntil((route) => route.isFirst);
     }
@@ -997,6 +1008,24 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         }
         return;
       }
+      final scope = await chatScope(server, token);
+      if (!mounted || id != epoch || scope == null) return;
+      List<String>? previous;
+      if (followUp) {
+        setState(() => followUp = false);
+        previous = lastOnline?.review(scope);
+        if (previous == null ||
+            !await confirm(
+              'सर्वर और OpenAI को ये तीनों संदेश भेजें?\n\nपिछला सवाल: ${previous[0]}\n\nजवाब: ${previous[1]}\n\nअभी: $text',
+              online: true,
+            ) ||
+            await chatScope(server, token) != scope ||
+            !mounted ||
+            id != epoch) {
+          if (mounted && id == epoch && input.text.isEmpty) input.text = text;
+          return;
+        }
+      }
       final http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
       client = http;
       final request = await openChat(
@@ -1011,7 +1040,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       request.followRedirects = false;
       request.headers.set('Authorization', 'Bearer $token');
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({'message': text}));
+      request.write(
+        jsonEncode({
+          'message': text,
+          if (previous != null) 'previous': previous,
+        }),
+      );
       final response = await request.close().timeout(
         const Duration(seconds: 22),
       );
@@ -1034,7 +1068,14 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           .bind(response)
           .join()
           .timeout(const Duration(seconds: 12));
-      await answer(jsonDecode(body)['answer'], id, language: language);
+      final decoded = jsonDecode(body);
+      if (await chatScope(server, token) != scope || !mounted || id != epoch) {
+        return;
+      }
+      final reply = decoded['answer'] as String;
+      balance = decoded['balance'] is Map ? decoded['balance'] : null;
+      lastOnline = ChatTurn(scope, text, reply);
+      await answer(reply, id, language: language);
     } catch (_) {
       if (epoch == id) {
         notice('Action unavailable. Check the app, input or connection.');
@@ -1604,6 +1645,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                   ),
                   onTap: () async {
                     try {
+                      forgetOnline();
                       await secure.delete(key: speechConsentKey);
                       await secure.delete(key: chatConsentKey);
                       if (await secure.read(key: chatConsentKey) != null) {
@@ -1627,6 +1669,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                     stop();
                     setState(() {
                       messages.clear();
+                      forgetOnline();
                       file = '';
                       input.clear();
                     });
@@ -1636,6 +1679,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 onPressed: () async {
                   setState(() {
                     messages.clear();
+                    forgetOnline();
                     file = '';
                     input.clear();
                   });
@@ -1643,7 +1687,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.6+10')),
+              const Center(child: Text('Chutki Beti  ·  0.2.7+11')),
             ],
           );
         },
@@ -1688,7 +1732,18 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
-          title: Text(name, overflow: TextOverflow.ellipsis),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, overflow: TextOverflow.ellipsis),
+              if (allowance(balance, DateTime.now()) case final String amount)
+                Text(
+                  amount,
+                  style: const TextStyle(fontSize: 11),
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
           actions: [
             IconButton(
               tooltip: 'Accounts',
@@ -1789,6 +1844,14 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                   ),
                   onDeleted: () => setState(() => file = ''),
+                ),
+              if (phase == 'Sleeping' &&
+                  lastOnline != null &&
+                  lastOnline!.review(lastOnline!.scope) != null)
+                FilterChip(
+                  label: const Text('अगले सवाल में पिछली बात जोड़ें'),
+                  selected: followUp,
+                  onSelected: (v) => setState(() => followUp = v),
                 ),
               if (phase == 'Sleeping')
                 TextButton.icon(

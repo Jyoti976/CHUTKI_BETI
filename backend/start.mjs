@@ -1,7 +1,13 @@
+import {provider} from './provider-config.mjs';
+if(process.env.RENDER==='true') console.info('provider_source',provider.source);
 import http from 'node:http';
-if((process.env.OPENAI_API_KEY || process.env.AUTH_URL) && process.env.DURABLE_BUDGET === 'yes' &&
+if((provider.OPENAI_API_KEY || process.env.AUTH_URL) && process.env.DURABLE_BUDGET === 'yes' &&
     (process.env.DATABASE_URL || (!process.env.RENDER && process.env.DB_PATH))){
   await import('./server.mjs');
+  if(process.env.RENDER==='true' && provider.OPENAI_API_KEY){
+    const {checkModel}=await import('./brain.mjs');
+    checkModel(provider).then(status=>console.info('model_probe',status));
+  }
 } else {
   // No upstream connection or user data processing without protected settings.
   http.createServer((req,res)=>{

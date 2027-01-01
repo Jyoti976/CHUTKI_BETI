@@ -27,6 +27,7 @@ jobs:
           node-version: 24
       - run: node backend/test.mjs
       - run: node backend/provider-test.mjs
+      - run: node backend/phase1-test.mjs
       - run: node backend/legacy-test.mjs
       - run: node backend/policy-test.mjs
       - run: node backend/auth-test.mjs
