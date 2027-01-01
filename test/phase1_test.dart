@@ -75,6 +75,7 @@ class Override extends HttpOverrides {
 
 void main() {
   const samples = {
+    'fr-FR': ['Quelle couleur a le ciel', 'Le ciel est bleu'],
     'hi-IN': ['आकाश कैसा है', 'आकाश नीला है'],
     'or-IN': ['ଆକାଶ କେମିତି ଅଛି', 'ଆକାଶ ନୀଳ'],
     'en-IN': ['What color is the sky', 'The sky is blue'],
@@ -94,14 +95,14 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({
         'micSetup': 'done',
         'token': 'synthetic',
-        'prefs': jsonEncode({'lang': e.key}),
+        'prefs': jsonEncode({'lang': e.key == 'fr-FR' ? 'hi-IN' : e.key}),
       });
       final m = t.binding.defaultBinaryMessenger;
       const stt = MethodChannel('plugin.csdcorp.com/speech_to_text');
       String? heard, lang;
       final spoken = <String>[];
       m.setMockMethodCallHandler(stt, (c) async {
-        if (c.method == 'locales') return ['hi_IN:Hindi'];
+        if (c.method == 'locales') return ['hi_IN:Hindi', 'fr_FR:Français'];
         if (c.method == 'listen') heard = c.arguments['localeId'];
         return true;
       });
@@ -113,7 +114,18 @@ void main() {
       });
       await t.pumpWidget(const Chutki());
       await t.pumpAndSettle();
-      await t.tap(find.text('साधारण माइक'));
+      if (e.key == 'fr-FR') {
+        await t.tap(find.byIcon(Icons.language));
+        await t.pumpAndSettle();
+        await t.scrollUntilVisible(
+          find.text('Français'),
+          100,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await t.tap(find.text('Français'));
+      } else {
+        await t.tap(find.text('साधारण माइक'));
+      }
       await t.pumpAndSettle();
       expect(heard, e.key.replaceAll('-', '_'));
       final data = jsonEncode({

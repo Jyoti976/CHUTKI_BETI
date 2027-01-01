@@ -229,7 +229,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  Future<void> answer(String text, int id, {bool speak = true}) async {
+  Future<void> answer(
+    String text,
+    int id, {
+    bool speak = true,
+    String? language,
+  }) async {
     if (!mounted || id != epoch) return;
     notice(text);
     if (voice && speak) {
@@ -246,19 +251,13 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           return;
         }
         await tts.awaitSpeakCompletion(true);
-        final locale = replyLocale(text, lang);
+        final locale = replyLocale(text, language ?? lang);
         final favorite = favorites[locale];
         try {
           await prepareVoice(tts, locale, favorite, rate, pitch);
         } catch (_) {
           if (epoch != id) return;
-          await prepareVoice(
-            tts,
-            favorite == null ? lang : locale,
-            null,
-            rate,
-            pitch,
-          );
+          await prepareVoice(tts, locale, null, rate, pitch);
         }
         for (final part in speechChunks(text)) {
           if (!mounted || epoch != id) return;
@@ -508,6 +507,52 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     return true;
   }
 
+  Future<void> chooseSpeechLanguage() async {
+    final id = epoch;
+    final choices = {for (final e in languages.entries) e.value: e.key};
+    try {
+      if (await initializeSpeech()) {
+        for (final item in await speech.locales().timeout(
+          const Duration(seconds: 4),
+        )) {
+          final tag = item.localeId.replaceAll('_', '-');
+          if (RegExp(r'^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$').hasMatch(tag)) {
+            choices.putIfAbsent(tag, () => item.name);
+          }
+        }
+      }
+    } catch (_) {}
+    if (!mounted || id != epoch || phase != 'Sleeping') return;
+    final once = await showModalBottomSheet<String>(
+      context: page,
+      builder: (c) => SafeArea(
+        child: ListView(
+          children: [
+            const ListTile(
+              title: Text('इस सवाल की भाषा चुनें'),
+              subtitle: Text(
+                'चुनने पर साधारण माइक शुरू होगा। कुछ भाषाओं के लिए फ़ोन में स्पीच पैक चाहिए।',
+              ),
+            ),
+            for (final e in choices.entries)
+              ListTile(
+                title: Text(e.value),
+                subtitle: Text(e.key),
+                onTap: () => Navigator.pop(c, e.key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (once != null &&
+        mounted &&
+        id == epoch &&
+        phase == 'Sleeping' &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      await mic(null, false, true, once);
+    }
+  }
+
   Future<void> mic([
     ValueChanged<String>? camera,
     bool wakeOnly = false,
@@ -636,7 +681,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             }
             submit(rest, spoken: true, reviewDraft: true);
           } else {
-            submit(r.recognizedWords, spoken: true, reviewDraft: true);
+            submit(
+              r.recognizedWords,
+              spoken: true,
+              reviewDraft: true,
+              language: recognitionLanguage,
+            );
           }
         },
       );
@@ -672,6 +722,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     String raw, {
     bool spoken = false,
     bool reviewDraft = false,
+    String? language,
   }) async {
     final text = raw.trim();
     input.clear();
@@ -983,7 +1034,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           .bind(response)
           .join()
           .timeout(const Duration(seconds: 12));
-      await answer(jsonDecode(body)['answer'], id);
+      await answer(jsonDecode(body)['answer'], id, language: language);
     } catch (_) {
       if (epoch == id) {
         notice('Action unavailable. Check the app, input or connection.');
@@ -1739,10 +1790,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                   ),
                   onDeleted: () => setState(() => file = ''),
                 ),
-              if (phase == 'Sleeping' && lang != 'hi-IN')
-                TextButton(
-                  onPressed: () => mic(null, false, true, 'hi-IN'),
-                  child: Text('चुनी भाषा $lang · इस बार हिंदी में बोलें'),
+              if (phase == 'Sleeping')
+                TextButton.icon(
+                  onPressed: chooseSpeechLanguage,
+                  icon: const Icon(Icons.language),
+                  label: Text('बोलने की भाषा · $lang · बदलें'),
                 ),
               if (phase == 'Listening' && heard.isNotEmpty)
                 Padding(
