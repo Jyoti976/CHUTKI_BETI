@@ -96,6 +96,15 @@ void main() {
       await words('हेलो', true);
       await words('हेलो', true);
       expect(spoken, ['नमस्ते! बताइए, मैं क्या मदद करूँ?']);
+      await t.tap(find.text('साधारण माइक'));
+      await t.pumpAndSettle();
+      await words('मेरा सवाल', false);
+      await words('', true);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'मेरा सवाल',
+      );
+      expect(spoken, hasLength(1));
       await t.pumpWidget(const SizedBox());
     },
   );

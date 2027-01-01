@@ -187,6 +187,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   @override
   void dispose() {
     speechDeadline?.cancel();
+    endGrace?.cancel();
     settingsExpiry?.cancel();
     if (previewing) {
       epoch++;
@@ -208,6 +209,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   }
 
   Future<void> stop() async {
+    endGrace?.cancel();
     speechDeadline?.cancel();
     epoch++;
     client?.close(force: true);
@@ -281,13 +283,29 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
 
   Timer? speechDeadline;
   String heard = '';
+  String listeningLanguage = '';
   bool wake = false;
+  bool allowPartialDraft = false;
+  Timer? endGrace;
+
+  bool preservePartial() {
+    final draft = heard.trim();
+    if (!allowPartialDraft || draft.isEmpty || input.text.isNotEmpty) {
+      return false;
+    }
+    input.text = draft;
+    notice('पूरा सवाल नहीं मिला। लिखे शब्द जाँचकर ही भेजें।');
+    return true;
+  }
+
   Future<bool> initializeSpeech() => speech.initialize(
     options: [SpeechToText.androidNoBluetooth],
     finalTimeout: Duration.zero,
     onError: (e) {
       if (mounted && phase == 'Listening') {
+        final kept = preservePartial();
         stop();
+        if (kept) return;
         notice(switch (e.errorMsg) {
           'error_no_match' || 'error_speech_timeout' =>
             'शब्द साफ़ नहीं मिले। माइक दबाएँ और सुनना शुरू होने पर बोलें।',
@@ -301,7 +319,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     },
     onStatus: (s) {
       if (s == 'done' && mounted && phase == 'Listening') {
-        setState(() => phase = 'Sleeping');
+        final id = epoch;
+        endGrace?.cancel();
+        endGrace = Timer(const Duration(milliseconds: 900), () {
+          if (!mounted || epoch != id || phase != 'Listening') return;
+          if (!preservePartial()) {
+            notice(
+              'शब्द नहीं मिले। भाषा $listeningLanguage जाँचें और फिर बोलें।',
+            );
+          }
+          stop();
+        });
       }
     },
   );
@@ -484,6 +512,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     ValueChanged<String>? camera,
     bool wakeOnly = false,
     bool basic = false,
+    String? once,
   ]) async {
     if (phase == 'Listening' || phase == comparing) {
       await stop();
@@ -516,12 +545,18 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         notice('Allow Microphone in Android permissions and try again.');
         return;
       }
-      var requested = lang.replaceAll('-', '_');
+      final recognitionLanguage = once ?? lang;
+      var requested = recognitionLanguage.replaceAll('-', '_');
       try {
         final locales = await speech.locales();
-        requested = recognitionLocale(lang, locales.map((l) => l.localeId));
+        requested = recognitionLocale(
+          recognitionLanguage,
+          locales.map((l) => l.localeId),
+        );
       } catch (_) {}
       if (id != epoch || !mounted) return;
+      allowPartialDraft = !wakeOnly && camera == null;
+      listeningLanguage = recognitionLanguage;
       var finished = false;
       heard = '';
       setState(() {
@@ -554,10 +589,13 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         onResult: (r) async {
           if (epoch != id || !mounted || finished) return;
           if (r.finalResult) {
+            endGrace?.cancel();
             speechDeadline?.cancel();
             finished = true;
           }
-          if (camera == null) setState(() => heard = r.recognizedWords);
+          if (camera == null && r.recognizedWords.trim().isNotEmpty) {
+            setState(() => heard = r.recognizedWords);
+          }
           if (camera != null) {
             if (r.finalResult) {
               stop();
@@ -571,8 +609,9 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           }
           if (!r.finalResult) return;
           if (r.recognizedWords.trim().isEmpty) {
+            final kept = preservePartial();
             await stop();
-            notice('आवाज़ साफ़ नहीं मिली। फिर बोलिए।');
+            if (!kept) notice('आवाज़ साफ़ नहीं मिली। फिर बोलिए।');
             return;
           }
           if (input.text.isNotEmpty) {
@@ -1553,7 +1592,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.5+9')),
+              const Center(child: Text('Chutki Beti  ·  0.2.6+10')),
             ],
           );
         },
@@ -1700,6 +1739,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                   ),
                   onDeleted: () => setState(() => file = ''),
                 ),
+              if (phase == 'Sleeping' && lang != 'hi-IN')
+                TextButton(
+                  onPressed: () => mic(null, false, true, 'hi-IN'),
+                  child: Text('चुनी भाषा $lang · इस बार हिंदी में बोलें'),
+                ),
               if (phase == 'Listening' && heard.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.all(8),
@@ -1727,6 +1771,8 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                     child: Text(
                       phase == 'Listening' && wake
                           ? 'Listening for $name'
+                          : phase == 'Listening'
+                          ? 'बोलिए · $listeningLanguage'
                           : phase,
                     ),
                   ),
