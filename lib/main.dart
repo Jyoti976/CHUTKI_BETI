@@ -186,6 +186,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    speechDeadline?.cancel();
     settingsExpiry?.cancel();
     if (previewing) {
       epoch++;
@@ -207,10 +208,16 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   }
 
   Future<void> stop() async {
+    speechDeadline?.cancel();
     epoch++;
     client?.close(force: true);
     client = null;
-    if (mounted) setState(() => phase = 'Sleeping');
+    if (mounted) {
+      setState(() {
+        phase = 'Sleeping';
+        heard = '';
+      });
+    }
     try {
       await Future.wait<dynamic>([
         speech.cancel(),
@@ -226,32 +233,70 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     if (voice && speak) {
       setState(() => phase = 'Speaking');
       try {
-        if (await bridge.invokeMethod<bool>('audioIdle') != true ||
-            epoch != id) {
+        var idle = await bridge.invokeMethod<bool>('audioIdle') == true;
+        if (!idle && epoch == id) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          if (!mounted || id != epoch) return;
+          idle = await bridge.invokeMethod<bool>('audioIdle') == true;
+        }
+        if (!idle || epoch != id) {
           if (mounted && epoch == id) setState(() => phase = 'Sleeping');
           return;
         }
         await tts.awaitSpeakCompletion(true);
-        await prepareVoice(tts, lang, selectedVoice, rate, pitch);
-        if (epoch == id) {
-          await tts.speak(text).timeout(const Duration(seconds: 50));
+        final locale = replyLocale(text, lang);
+        final favorite = favorites[locale];
+        try {
+          await prepareVoice(tts, locale, favorite, rate, pitch);
+        } catch (_) {
+          if (epoch != id) return;
+          await prepareVoice(
+            tts,
+            favorite == null ? lang : locale,
+            null,
+            rate,
+            pitch,
+          );
+        }
+        for (final part in speechChunks(text)) {
+          if (!mounted || epoch != id) return;
+          if (await tts.speak(part).timeout(const Duration(seconds: 100)) !=
+              1) {
+            throw StateError('speech');
+          }
         }
       } catch (_) {
         if (id == epoch) {
-          notice('Speech unavailable. Check the installed voice.');
+          await tts.stop();
+          if (epoch == id) {
+            notice(
+              'जवाब स्क्रीन पर है। Settings में Speak replies और Android voice का नमूना जाँचें।',
+            );
+          }
         }
       }
     }
     if (mounted && epoch == id) setState(() => phase = 'Sleeping');
   }
 
+  Timer? speechDeadline;
+  String heard = '';
   bool wake = false;
   Future<bool> initializeSpeech() => speech.initialize(
     options: [SpeechToText.androidNoBluetooth],
+    finalTimeout: Duration.zero,
     onError: (e) {
       if (mounted && phase == 'Listening') {
         stop();
-        notice('Check microphone permission and speech services.');
+        notice(switch (e.errorMsg) {
+          'error_no_match' || 'error_speech_timeout' =>
+            'शब्द साफ़ नहीं मिले। माइक दबाएँ और सुनना शुरू होने पर बोलें।',
+          'error_language_not_supported' || 'error_language_unavailable' =>
+            'इस भाषा का स्पीच पैक उपलब्ध नहीं है। Android में भाषा डाउनलोड करें या Settings में दूसरी भाषा चुनें।',
+          'error_network' || 'error_network_timeout' =>
+            'बोलने की पहचान के लिए फ़ोन का नेटवर्क जाँचें।',
+          _ => 'माइक की अनुमति और Android की आवाज़ पहचान सेवा जाँचें।',
+        });
       }
     },
     onStatus: (s) {
@@ -320,7 +365,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
   }
 
-  static const comparing = '4 सेकंड बोलें • आवाज़ मिलान';
+  static const comparing = 'बोलिए • आवाज़ मिलान';
   Future<bool> compareCommand(
     int id, {
     bool requireName = false,
@@ -350,12 +395,12 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       final elapsed = Stopwatch()..start();
       final sample = await bridge
           .invokeMapMethod<String, dynamic>('commandVoice', {'language': lang})
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 32));
       if (!current() ||
           await speakerScope(server) != scope ||
           await secure.read(key: scope.key) != raw ||
           !current() ||
-          elapsed.elapsed >= const Duration(seconds: 20)) {
+          elapsed.elapsed >= const Duration(seconds: 32)) {
         return true;
       }
       final words = (sample?['transcript'] as String?)?.trim() ?? '';
@@ -379,7 +424,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       }
       if (words.isEmpty) {
         await answer(
-          'आवाज़ मिलती है। इस फ़ोन पर शब्द नहीं मिले। आप सवाल लिख सकते हैं।',
+          'आवाज़ मिलती है। शब्द नहीं मिले। साधारण माइक दबाकर अपना सवाल बोलिए।',
           id,
         );
         return true;
@@ -392,8 +437,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         );
         return true;
       }
-      if (requireName &&
-          rest != null &&
+      if (rest != null &&
           const {
             '',
             'जाग जाओ',
@@ -416,7 +460,9 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         notice(
           e.code == 'permission'
               ? 'माइक की अनुमति देकर फिर बोलें।'
-              : 'साफ़ आवाज़ नहीं मिली। चार सेकंड तक बोलें।',
+              : e.code == 'too_long'
+              ? 'पूरा सवाल नहीं मिला। साधारण माइक से फिर बोलिए।'
+              : 'साफ़ आवाज़ नहीं मिली। शांत जगह में फिर बोलें या साधारण माइक चुनें।',
         );
       }
     } on TimeoutException {
@@ -454,6 +500,10 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         return;
       }
       if (id != epoch) return;
+      if (camera == null && input.text.isNotEmpty) {
+        notice('पहले लिखा हुआ संदेश भेजें या हटाएँ।');
+        return;
+      }
       if (!basic &&
           camera == null &&
           await compareCommand(id, requireName: wakeOnly)) {
@@ -466,27 +516,48 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         notice('Allow Microphone in Android permissions and try again.');
         return;
       }
-      final locales = await speech.locales();
+      var requested = lang.replaceAll('-', '_');
+      try {
+        final locales = await speech.locales();
+        requested = recognitionLocale(lang, locales.map((l) => l.localeId));
+      } catch (_) {}
       if (id != epoch || !mounted) return;
-      final matches = locales.where(
-        (l) =>
-            l.localeId.replaceAll('_', '-').toLowerCase() == lang.toLowerCase(),
-      );
-      if (locales.isNotEmpty && matches.isEmpty) {
-        notice(
-          'Android speech recognition does not list $lang. Check language packs or choose a different language.',
-        );
-        return;
-      }
+      var finished = false;
+      heard = '';
       setState(() {
         phase = 'Listening';
         wake = wakeOnly;
       });
+      speechDeadline = Timer(const Duration(seconds: 29), () {
+        if (!mounted || epoch != id || finished) return;
+        finished = true;
+        final partial = heard;
+        stop();
+        if (partial.isNotEmpty &&
+            input.text.isEmpty &&
+            !wakeOnly &&
+            camera == null) {
+          input.text = partial;
+          notice('पूरा सवाल नहीं मिला। लिखे शब्द जाँचकर ही भेजें।');
+        } else {
+          notice('आवाज़ नहीं मिली। भाषा और माइक जाँचें।');
+        }
+      });
       await speech.listen(
-        localeId: matches.isEmpty ? lang : matches.first.localeId,
+        localeId: requested,
+        pauseFor: const Duration(seconds: 3),
+        listenOptions: SpeechListenOptions(
+          listenMode: ListenMode.dictation,
+          partialResults: true,
+        ),
         listenFor: const Duration(seconds: 25),
         onResult: (r) async {
-          if (epoch != id) return;
+          if (epoch != id || !mounted || finished) return;
+          if (r.finalResult) {
+            speechDeadline?.cancel();
+            finished = true;
+          }
+          if (camera == null) setState(() => heard = r.recognizedWords);
           if (camera != null) {
             if (r.finalResult) {
               stop();
@@ -499,6 +570,15 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             return;
           }
           if (!r.finalResult) return;
+          if (r.recognizedWords.trim().isEmpty) {
+            await stop();
+            notice('आवाज़ साफ़ नहीं मिली। फिर बोलिए।');
+            return;
+          }
+          if (input.text.isNotEmpty) {
+            await stop();
+            return;
+          }
           if (wakeOnly) {
             final rest = wakeCommand(r.recognizedWords, name);
             if (rest == null) {
@@ -515,9 +595,9 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
               awaitNextUtterance(id);
               return;
             }
-            submit(rest, spoken: true);
+            submit(rest, spoken: true, reviewDraft: true);
           } else {
-            submit(r.recognizedWords, spoken: true);
+            submit(r.recognizedWords, spoken: true, reviewDraft: true);
           }
         },
       );
@@ -617,6 +697,22 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       );
     }
     if (spoken &&
+        const {
+          'hi',
+          'hello',
+          'नमस्ते',
+          'हेलो',
+          'हैलो',
+          'नमस्कार',
+        }.contains(s)) {
+      return answer(
+        lang == 'en-IN'
+            ? 'Hello! How can I help?'
+            : 'नमस्ते! बताइए, मैं क्या मदद करूँ?',
+        id,
+      );
+    }
+    if (spoken &&
         !const {
           'help',
           'what can you do',
@@ -632,19 +728,27 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           ledgerDraft(s) == null &&
           diaryDraft(text, name) == null &&
           !demo) {
-        input.text = text;
-        return answer('सवाल पढ़कर भेजने के लिए तीर दबाएँ।', id, speak: false);
+        // Only general foreground questions can reach the consent check.
+        // A transcript never authorizes a device action.
+        if (await secure.read(key: sessionKey) == null &&
+            await secure.read(key: 'token') == null) {
+          if (mounted && epoch == id) input.text = text;
+          return answer('सवाल पढ़कर भेजने के लिए तीर दबाएँ।', id, speak: false);
+        }
+        if (!mounted || id != epoch) return;
+      } else {
+        return answer(
+          reviewDraft
+              ? 'इस काम के लिए ऐप में खुद विकल्प चुनें।'
+              : 'माइक से आवाज़ मिलाने के लिए Settings में Voice registration and check के तीन नमूने जाँचें।',
+          id,
+          speak: false,
+        );
       }
-      return answer(
-        reviewDraft
-            ? 'इस काम के लिए ऐप में खुद विकल्प चुनें।'
-            : 'माइक से आवाज़ मिलाने के लिए Settings में Voice registration and check के तीन नमूने जाँचें।',
-        id,
-        speak: false,
-      );
     }
     final draft = ledgerDraft(s) ?? diaryDraft(text, name);
     if (draft != null) {
+      if (spoken) return;
       if (demo) {
         return answer(
           'Demo • Unlock accounts, review the entry and tap Save.',
@@ -683,6 +787,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       );
     }
     try {
+      if (spoken && action != null) return;
       if (action != null && !manualTools.contains(action.$1)) {
         return answer(
           'This action is unavailable. Use the destination app manually.',
@@ -788,12 +893,18 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
             text,
             () => mounted && id == epoch,
             () => confirm(
-              'ऑनलाइन AI की अनुमति दें?\n\nयह और आगे के ऑनलाइन सवाल इस ऐप के सर्वर और OpenAI को भेजे जाएँगे। हर बार सिर्फ़ मौजूदा संदेश जाएगा। निजी जानकारी न लिखें। Settings में अनुमति हटा सकते हैं।\n\n$text',
+              spoken
+                  ? 'माइक से पूछे गए सामान्य सवालों का पहचाना हुआ टेक्स्ट इस सर्वर और OpenAI को भेजें? आगे ऐसा अपने आप होगा। साधारण माइक बोलने वाले की पहचान नहीं करता। निजी बातें न बोलें। Settings से अनुमति हटा सकते हैं।\n\n$text'
+                  : 'ऑनलाइन AI की अनुमति दें?\n\nयह और आगे के ऑनलाइन सवाल इस ऐप के सर्वर और OpenAI को भेजे जाएँगे। हर बार सिर्फ़ मौजूदा संदेश जाएगा। निजी जानकारी न लिखें। Settings में अनुमति हटा सकते हैं।\n\n$text',
               online: true,
             ),
+            spoken: spoken,
           ) ||
           !mounted ||
           id != epoch) {
+        if (spoken && mounted && epoch == id && input.text.isEmpty) {
+          input.text = text;
+        }
         return;
       }
       final http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -1403,6 +1514,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                   ),
                   onTap: () async {
                     try {
+                      await secure.delete(key: speechConsentKey);
                       await secure.delete(key: chatConsentKey);
                       if (await secure.read(key: chatConsentKey) != null) {
                         throw StateError('delete');
@@ -1441,7 +1553,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.4+8')),
+              const Center(child: Text('Chutki Beti  ·  0.2.5+9')),
             ],
           );
         },
@@ -1587,6 +1699,15 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                   ),
                   onDeleted: () => setState(() => file = ''),
+                ),
+              if (phase == 'Listening' && heard.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    heard,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,

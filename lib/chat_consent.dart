@@ -37,12 +37,14 @@ Future<bool> allowChat(
   String token,
   String text,
   bool Function() active,
-  Future<bool> Function() ask,
-) async {
+  Future<bool> Function() ask, {
+  bool spoken = false,
+}) async {
+  final consentKey = spoken ? speechConsentKey : chatConsentKey;
   if (!active() || localOnlyText(text)) return false;
   final scope = await chatScope(origin, token);
   if (scope == null || !active()) return false;
-  if (await secure.read(key: chatConsentKey) != scope) {
+  if (await secure.read(key: consentKey) != scope) {
     if (!active() ||
         !await ask() ||
         !active() ||
@@ -50,9 +52,9 @@ Future<bool> allowChat(
         !active()) {
       return false;
     }
-    await secure.write(key: chatConsentKey, value: scope);
+    await secure.write(key: consentKey, value: scope);
   }
-  return await secure.read(key: chatConsentKey) == scope &&
+  return await secure.read(key: consentKey) == scope &&
       await chatScope(origin, token) == scope &&
       active();
 }

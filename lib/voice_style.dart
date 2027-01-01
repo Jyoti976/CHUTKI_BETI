@@ -32,3 +32,49 @@ Future<void> prepareVoice(
     throw StateError('voice controls');
   }
 }
+
+// Prefer the actual script of the reply, never change the user's STT setting.
+String replyLocale(String text, String fallback) {
+  final counts = <String, int>{};
+  for (final c in text.runes) {
+    final locale = switch (c) {
+      >= 0x0900 && <= 0x097f => 'hi-IN',
+      >= 0x0980 && <= 0x09ff => 'bn-IN',
+      >= 0x0b00 && <= 0x0b7f => 'or-IN',
+      >= 0x0b80 && <= 0x0bff => 'ta-IN',
+      >= 0x0c00 && <= 0x0c7f => 'te-IN',
+      _ => '',
+    };
+    if (locale.isNotEmpty) counts[locale] = (counts[locale] ?? 0) + 1;
+  }
+  if (counts.isEmpty) return fallback;
+  return counts.keys.reduce((a, b) => counts[a]! >= counts[b]! ? a : b);
+}
+
+String recognitionLocale(String desired, Iterable<String> available) {
+  String tag(String s) => s.toLowerCase().replaceAll('_', '-');
+  final wanted = tag(desired);
+  for (final locale in available) {
+    if (tag(locale) == wanted) return locale;
+  }
+  for (final locale in available) {
+    if (tag(locale) == wanted.split('-').first) return locale;
+  }
+  // Android engines sometimes omit installed languages from their list.
+  return desired.replaceAll('-', '_');
+}
+
+Iterable<String> speechChunks(String text) sync* {
+  var rest = text.trim();
+  while (rest.length > 700) {
+    var end = rest.lastIndexOf(RegExp(r'[।.!?\s]'), 699) + 1;
+    if (end < 300) end = 700;
+    if (rest.codeUnitAt(end - 1) >= 0xd800 &&
+        rest.codeUnitAt(end - 1) <= 0xdbff) {
+      end--;
+    }
+    yield rest.substring(0, end).trim();
+    rest = rest.substring(end).trimLeft();
+  }
+  if (rest.isNotEmpty) yield rest;
+}

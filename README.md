@@ -1,6 +1,6 @@
 # Chutki Beti
 
-**Internal Android trial source · 0.2.4+8 · public release blocked · Jyoti976/CHUTKI_BETI**
+**Internal Android trial source · 0.2.5+9 · public release blocked · Jyoti976/CHUTKI_BETI**
 
 This is development code. Read [the implementation and test report](REPORT.md) before trying it. Use fictitious records until the device and upgrade tests pass. Keep the repository private before adding the supplied portrait or distributing a trial. No payment, subscription or voice enrollment is required.
 
@@ -150,3 +150,9 @@ An upgrade from an older session without a verified email and time requires one 
 ## Owner voice trial 0.2.4+8
 
 Open Settings with device authentication. Choose a language and an Android voice. Use मीठी आवाज़ for a slightly higher pitch (1.15) and slower rate (0.44). Adjust सुर and बोलने की गति, then tap आवाज़ सुनें. Tap नमूना रोकें to stop. Turn background wake off before preview. सामान्य restores the original pitch and speed. Each language remembers its selected voice. Pitch and speed are shared. The Android TTS engine determines the actual sound and available voices. Some voices require network access. The preview uses a fixed phrase and does not submit a chat request or record audio. These settings do not affect voice enrollment.
+
+## Owner speech trial 0.2.5+9
+
+Choose हिंदी in Settings and use साधारण माइक for Android dictation. Recognition services may process audio online. Android decides final endpointing and language availability. Partial words are for display only. The first general spoken online question requires separate consent that can be withdrawn in Settings. Only the current transcript is sent to the chat backend. Ordinary dictation does not authenticate the speaker. Do not speak secrets or personal records. No transcript authorizes a device tool. Voice enrollment still uses four-second samples. The main mic compares enrolled voices using a bounded capture of up to 15 seconds with a pause detector. Android 13 or newer and compatible local STT are needed for that same-audio transcript. If unavailable, start a new general question using साधारण माइक.
+
+On a phone check a short Hindi greeting, a question over four seconds, Odia with the appropriate language pack, Stop, settings revocation and noisy conditions. Check that a single reply plays and a mismatched speaker cannot trigger private actions.

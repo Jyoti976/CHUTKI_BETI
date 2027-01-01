@@ -2,6 +2,7 @@
 
 | Version | State | Scope |
 |---|---|---|
+| 0.2.5+9 | Owner trial | Longer foreground utterances, Android dictation, spoken chat consent, language-aware TTS and safe retries by the owner. |
 | 0.2.4+8 | Owner trial | Android TTS favorites by language, pitch, speed, gentle preset, spoken preview and stop. |
 | 0.2.3+7 | Private test | First-open email verification, encrypted 30-day sign-in, automatic monthly OTP and persistent pending requests. |
 | 0.2.2+6 | Owner trial | Foreground speaker comparison and local draft review. Three matching enrollment samples required. |

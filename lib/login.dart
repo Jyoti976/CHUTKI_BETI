@@ -18,6 +18,7 @@ bool withinMonth(Map session, int now) {
 }
 
 const sessionKey = 'online.session.v1';
+const speechConsentKey = 'chat.speech.consent.v1';
 const chatConsentKey = 'chat.openai.consent.v1';
 typedef AuthCall =
     Future<Map<String, dynamic>> Function(String, Map<String, String>);
@@ -171,6 +172,7 @@ class OnlineLogin {
     } catch (_) {}
     final raw = await secure.read(key: sessionKey);
     await secure.delete(key: pendingKey);
+    await secure.delete(key: speechConsentKey);
     await secure.delete(key: chatConsentKey);
     await secure.delete(key: sessionKey);
     await secure.delete(key: 'token');

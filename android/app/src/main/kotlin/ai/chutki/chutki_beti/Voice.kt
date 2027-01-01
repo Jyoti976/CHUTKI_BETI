@@ -64,8 +64,10 @@ class Voice(private val activity: Activity) {
         val generation = epoch.get()
         check(pending.compareAndSet(false,true))
         Thread {
-            val pcm=ShortArray(64000)
-            val wave=FloatArray(pcm.size)
+            // Enrollment remains exactly four seconds. Commands can end after a pause.
+            val pcm=ShortArray(if(language==null) 64000 else 16000*15)
+            var recorded=0
+            var wave=FloatArray(0)
             val result=runCatching {
                 val size=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
                 check(size>0)
@@ -75,12 +77,29 @@ class Voice(private val activity: Activity) {
                     check(generation==epoch.get())
                     mic.startRecording()
                     var n=0
+                    var lastSpeech=0
+                    var activeFrames=0
                     while(n<pcm.size){
                         check(generation==epoch.get())
                         val got=mic.read(pcm,n,minOf(1600,pcm.size-n))
                         check(got>0)
+                        if(language!=null){
+                            var energy=0.0
+                            for(i in n until n+got) energy+=pcm[i].toDouble()*pcm[i]
+                            if(energy/got>180.0*180.0){
+                                lastSpeech=n+got
+                                activeFrames+=got
+                            }
+                        }
                         n+=got
+                        if(language!=null && activeFrames>=6400 && n>=32000 && n-lastSpeech>=24000) break
                     }
+                    recorded=n
+                    if(language!=null && n==pcm.size && n-lastSpeech<8000){
+                        throw IllegalArgumentException("utterance_too_long")
+                    }
+                    wave=FloatArray(n)
+
                 } finally {
                     recorder=null
                     mic.release()
@@ -90,7 +109,7 @@ class Voice(private val activity: Activity) {
                 var voiced=0
                 var clipped=0
                 val peaks=IntArray(32)
-                for(i in pcm.indices){
+                for(i in 0 until recorded){
                     val s=pcm[i].toInt()
                     digest.update(s.toByte())
                     digest.update((s shr 8).toByte())
@@ -98,7 +117,7 @@ class Voice(private val activity: Activity) {
                     val magnitude=kotlin.math.abs(s)
                     if(magnitude>350) voiced++
                     if(magnitude>=32760) clipped++
-                    val bin=i/2000
+                    val bin=i*32/recorded
                     peaks[bin]=maxOf(peaks[bin],magnitude)
                 }
                 check(voiced>2000 && clipped<640)
@@ -117,8 +136,8 @@ class Voice(private val activity: Activity) {
                             "digest" to android.util.Base64.encodeToString(digest.digest(),2))
                         vec.fill(0f)
                         if(enrolling){
-                        val raw = java.nio.ByteBuffer.allocate(pcm.size*2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                        raw.asShortBuffer().put(pcm)
+                        val raw = java.nio.ByteBuffer.allocate(recorded*2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        raw.asShortBuffer().put(pcm,0,recorded)
                         sample["audio"] = android.util.Base64.encodeToString(raw.array(),2)
                         raw.array().fill(0)
                         }
@@ -127,8 +146,8 @@ class Voice(private val activity: Activity) {
                 } finally {model.release()}
             }
             val audio = if (language != null && result.isSuccess && android.os.Build.VERSION.SDK_INT >= 33) {
-                java.nio.ByteBuffer.allocate(pcm.size*2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                    .apply { asShortBuffer().put(pcm) }.array()
+                java.nio.ByteBuffer.allocate(recorded*2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .apply { asShortBuffer().put(pcm,0,recorded) }.array()
             } else null
             pcm.fill(0)
             wave.fill(0f)
@@ -139,7 +158,7 @@ class Voice(private val activity: Activity) {
                     if (generation!=epoch.get() || sample==null ||
                         activity.getSystemService(KeyguardManager::class.java).isDeviceLocked ||
                         activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
-                        reply.error("sample","Canceled or unclear audio",null)
+                        reply.error(if(result.exceptionOrNull()?.message=="utterance_too_long") "too_long" else "sample","Canceled or unclear audio",null)
                     } else {
                         if(text!=null) sample["transcript"]=text
                         reply.success(sample)
