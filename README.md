@@ -1,6 +1,6 @@
 # Chutki Beti
 
-**Internal Android trial source · 0.2.0+4 · release blocked · Jyoti976/CHUTKI_BETI**
+**Internal Android trial source · 0.2.4+8 · public release blocked · Jyoti976/CHUTKI_BETI**
 
 This is development code. Read [the implementation and test report](REPORT.md) before trying it. Use fictitious records until the device and upgrade tests pass. Keep the repository private before adding the supplied portrait or distributing a trial. No payment, subscription or voice enrollment is required.
 
@@ -146,3 +146,7 @@ On Android 13+ a compatible on-device recognizer can also receive the same PCM t
 On the first launch, enter the invited email address and verify the numeric OTP. The app uses a 30-day device-side deadline from that verification, independent of provider access-token rotation. Reopening an unexpired session does not send a code. At expiry the foreground login screen requests a new code once for the saved address. A pending challenge survives reopening for five minutes. Use Change / resend if the email expires or the network was unavailable. The code itself is never saved.
 
 An upgrade from an older session without a verified email and time requires one fresh login. Confirm the project sends a numeric code before installing. Local records remain scoped to their existing account or device profile. Provider revocation, logout, or a backwards clock can require earlier verification. The client policy does not change Supabase's server-side session lifetime.
+
+## Owner voice trial 0.2.4+8
+
+Open Settings with device authentication. Choose a language and an Android voice. Use मीठी आवाज़ for a slightly higher pitch (1.15) and slower rate (0.44). Adjust सुर and बोलने की गति, then tap आवाज़ सुनें. Tap नमूना रोकें to stop. Turn background wake off before preview. सामान्य restores the original pitch and speed. Each language remembers its selected voice. Pitch and speed are shared. The Android TTS engine determines the actual sound and available voices. Some voices require network access. The preview uses a fixed phrase and does not submit a chat request or record audio. These settings do not affect voice enrollment.

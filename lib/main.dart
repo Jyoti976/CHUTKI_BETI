@@ -1,3 +1,4 @@
+import 'voice_style.dart';
 import 'chat_request.dart';
 import 'login.dart';
 import 'chat_consent.dart';
@@ -46,7 +47,9 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
       father = '',
       user = '';
   int color = 0, epoch = 0;
-  double rate = .48;
+  double rate = .48, pitch = 1;
+  bool previewing = false;
+  final favorites = <String, String>{};
   bool demo = false, voice = true, busy = false;
   Uint8List? avatar;
   Map<String, dynamic> savedPrefs = {};
@@ -104,12 +107,21 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         lang = data['lang'] ?? lang;
         father = data['father'] ?? '';
         user = data['user'] ?? '';
-        selectedVoice = data['ttsVoice'];
+        final stored = data['voiceFavorites'];
+        if (stored is Map) {
+          for (final locale in languages.values) {
+            if (stored[locale] is String) favorites[locale] = stored[locale];
+          }
+        }
+        selectedVoice = favorites[lang] ?? data['ttsVoice'];
+        if (selectedVoice != null) favorites[lang] = selectedVoice!;
+        rate = voiceNumber(data['rate'], .48, .3, .7);
+        pitch = voiceNumber(data['pitch'], 1, .75, 1.5);
         voice = data['voice'] ?? true;
         name = data['name'] ?? name;
         if (premium) {
           color = data['color'] ?? 0;
-          rate = data['rate'] ?? rate;
+
           if (data['photo'] != null) avatar = base64Decode(data['photo']);
         }
       });
@@ -129,10 +141,13 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           'user': user,
           'voice': voice,
           'ttsVoice': selectedVoice,
+          'voiceFavorites': favorites,
+          'rate': rate,
+          'pitch': pitch,
           'name': name,
           if (premium) ...{
             'color': color,
-            'rate': rate,
+
             'photo': avatar == null ? null : base64Encode(avatar!),
           },
         }),
@@ -171,6 +186,11 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    settingsExpiry?.cancel();
+    if (previewing) {
+      epoch++;
+      tts.stop();
+    }
     WidgetsBinding.instance.removeObserver(this);
     client?.close(force: true);
     input.dispose();
@@ -212,14 +232,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
           return;
         }
         await tts.awaitSpeakCompletion(true);
-        if (await tts.setLanguage(lang) != 1) {
-          throw StateError('Language unavailable');
-        }
-        if (selectedVoice != null &&
-            await tts.setVoice({'name': selectedVoice!, 'locale': lang}) != 1) {
-          throw StateError('Voice unavailable');
-        }
-        await tts.setSpeechRate(rate);
+        await prepareVoice(tts, lang, selectedVoice, rate, pitch);
         if (epoch == id) {
           await tts.speak(text).timeout(const Duration(seconds: 50));
         }
@@ -656,7 +669,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     }
     if (s == 'premium' || s == 'free') {
       return answer(
-        'Free includes speech, chat and basic phone commands. Custom names are free. Premium trial adds photo, colors and speech speed.',
+        'Free includes speech, chat and basic phone commands. Custom names are free. Premium trial adds photo and colors.',
         id,
       );
     }
@@ -1006,7 +1019,14 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
         ),
       );
       if (choice == null || !c.mounted || locale != lang) return;
-      setState(() => selectedVoice = choice.isEmpty ? null : choice);
+      setState(() {
+        selectedVoice = choice.isEmpty ? null : choice;
+        if (choice.isEmpty) {
+          favorites.remove(locale);
+        } else {
+          favorites[locale] = choice;
+        }
+      });
       refresh(() {});
       await persist();
     } catch (_) {
@@ -1019,6 +1039,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
   }
 
   bool settingsVisible = false;
+  Timer? settingsExpiry;
   Future<void> settings() async {
     if (settingsVisible) return;
     await stop();
@@ -1040,7 +1061,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
     } catch (_) {}
     if (!mounted) return;
     settingsVisible = true;
-    final timeout = Timer(const Duration(minutes: 3), () {
+    settingsExpiry = Timer(const Duration(minutes: 3), () {
       if (mounted && settingsVisible) {
         nav.currentState?.popUntil((route) => route.isFirst);
       }
@@ -1096,7 +1117,7 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 ],
                 onChanged: (v) => update(() {
                   lang = v!;
-                  selectedVoice = null;
+                  selectedVoice = favorites[lang];
                 }),
               ),
               SwitchListTile(
@@ -1108,6 +1129,105 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 title: const Text('Android voice'),
                 subtitle: Text(selectedVoice ?? 'System default'),
                 onTap: () => chooseVoice(c, refresh),
+              ),
+              const Divider(),
+              const Text(
+                'आवाज़ और सुर',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              Wrap(
+                spacing: 10,
+                children: [
+                  ActionChip(
+                    label: const Text('मीठी आवाज़'),
+                    onPressed: () => update(() {
+                      pitch = 1.15;
+                      rate = .44;
+                    }),
+                  ),
+                  ActionChip(
+                    label: const Text('सामान्य'),
+                    onPressed: () => update(() {
+                      pitch = 1;
+                      rate = .48;
+                    }),
+                  ),
+                ],
+              ),
+              Text('सुर  ·  ${pitch.toStringAsFixed(2)}'),
+              Slider(
+                value: pitch,
+                min: .75,
+                max: 1.5,
+                divisions: 15,
+                onChanged: (v) {
+                  setState(() => pitch = v);
+                  refresh(() {});
+                },
+                onChangeEnd: (_) => persist(),
+              ),
+              Text('बोलने की गति  ·  ${rate.toStringAsFixed(2)}'),
+              Slider(
+                value: rate,
+                min: .3,
+                max: .7,
+                divisions: 20,
+                onChanged: (v) {
+                  setState(() => rate = v);
+                  refresh(() {});
+                },
+                onChangeEnd: (_) => persist(),
+              ),
+              FilledButton.icon(
+                icon: Icon(previewing ? Icons.stop : Icons.volume_up),
+                label: Text(previewing ? 'नमूना रोकें' : 'आवाज़ सुनें'),
+                onPressed: () async {
+                  if (previewing) {
+                    refresh(() => previewing = false);
+                    await stop();
+                    return;
+                  }
+                  final id = ++epoch;
+                  refresh(() => previewing = true);
+                  try {
+                    if (enabled ||
+                        await bridge.invokeMethod<bool>('audioIdle') != true) {
+                      throw StateError('busy');
+                    }
+                    if (!c.mounted || epoch != id) return;
+                    await tts.awaitSpeakCompletion(true);
+                    await prepareVoice(tts, lang, selectedVoice, rate, pitch);
+                    if (!c.mounted || epoch != id) return;
+                    if (await tts
+                            .speak(voiceSamples[lang]!)
+                            .timeout(const Duration(seconds: 15)) !=
+                        1) {
+                      throw StateError('speech');
+                    }
+                  } catch (_) {
+                    if (c.mounted && epoch == id) {
+                      await tts.stop();
+                      if (c.mounted) {
+                        ScaffoldMessenger.of(c).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              enabled
+                                  ? 'पहले बैकग्राउंड वेक मोड बंद करें।'
+                                  : 'ऑडियो खाली होने पर फिर कोशिश करें या Android voice बदलें।',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  } finally {
+                    if (c.mounted && epoch == id) {
+                      refresh(() => previewing = false);
+                    }
+                  }
+                },
+              ),
+              const Text(
+                'चुनी हुई आवाज़ इस भाषा के लिए सहेजी जाती है। कुछ आवाज़ों को इंटरनेट चाहिए।',
               ),
               SwitchListTile(
                 title: const Text('Demo mode'),
@@ -1152,13 +1272,6 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                       child: const Text('Profile photo'),
                     ),
                   ],
-                ),
-                const Text('Speaking speed'),
-                Slider(
-                  value: rate,
-                  min: .3,
-                  max: .7,
-                  onChanged: (v) => update(() => rate = v),
                 ),
               ],
               const Divider(),
@@ -1328,13 +1441,17 @@ class _ChutkiState extends State<Chutki> with WidgetsBindingObserver {
                 },
                 child: const Text('Clear conversation'),
               ),
-              const Center(child: Text('Chutki Beti  ·  0.2.3+7')),
+              const Center(child: Text('Chutki Beti  ·  0.2.4+8')),
             ],
           );
         },
       ),
     );
-    timeout.cancel();
+    settingsExpiry?.cancel();
+    if (previewing) {
+      previewing = false;
+      await stop();
+    }
     settingsVisible = false;
   }
 
